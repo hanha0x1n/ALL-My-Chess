@@ -4,7 +4,7 @@ Python with Pillow, numpy and imageio-ffmpeg. Run in web-demo with Windows KaiTi
 from pathlib import Path
 import math, random
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageChops
 import imageio_ffmpeg
 
 out=Path('public')
@@ -94,51 +94,78 @@ sd.rounded_rectangle((6,6,65,69),4,outline='#ffe1a3',width=2)
 sd.text((36,37),'胜','#ffedc3',font=ImageFont.truetype('C:/Windows/Fonts/simkai.ttf',55),anchor='mm')
 seal=seal.rotate(-6,expand=True)
 fps=30
-encoder=imageio_ffmpeg.write_frames(str(out/'finale.mp4'),(w,h),fps=fps,codec='libx264',quality=8,
-  output_params=['-profile:v','main','-movflags','+faststart','-preset','fast'])
-encoder.send(None)
-for frame in range(105):
-    t=frame/fps
-    im=sky.copy()
-    d=ImageDraw.Draw(im,'RGBA')
-    rise=smooth(t/1.25)
-    y=248-70*rise
-    d.ellipse((392,y-88,568,y+88),(197,65,34,225))
-    for k,layer in enumerate(ridges):
-        offset=round((1-rise)*(k+1)*17)
-        im.paste(layer,(0,offset),layer)
-    for i,(x0,y0,b) in enumerate(birds):
-        x=x0+t*52
-        y=y0-t*10+5*math.sin(t*3+i)
-        lift=b*(.25+.17*math.cos(t*8+i))
-        d.line([(x-b,y-lift),(x-b*.5,y-lift*.8),(x,y),(x+b*.46,y-lift),(x+b,y-lift*1.2)],'#24453f',2)
-    for i,stroke in enumerate(strokes):
-        progress=smooth((t-.32-i*.23)/.35)
-        opacity=1-smooth((t-.9)/.33)
-        if progress and opacity:
-            for points in stroke:
-                d.line(points[:int(70*progress)],(14,49,47,int(142*opacity)),width=2)
-    burst=t-.85
-    if burst>=0:
-        for k,(angle,speed,size,delay) in enumerate(particles):
-            s=burst-delay
-            if s<0:continue
-            radius=speed*(1-math.exp(-s*3.2))
-            x=480+math.cos(angle)*radius
-            y=344+math.sin(angle)*radius*.65+44*s*s
-            z=size*max(0,1-s/2.8)
-            color=(190,49,24,220) if k%5==0 else (12,49,46,210)
-            d.ellipse((x-z,y-z,x+z,y+z),color)
-    hit=smooth((t-.86)/.26)
-    if hit:
-        scale=1+.63*(1-hit)**2+.04*smooth((t-1.1)/2.4)
-        dx=int(w*(scale-1)/2);dy=int(h*(scale-1)/2)
-        alpha=mask.resize((w+2*dx,h+2*dy)).crop((dx,dy,w+dx,h+dy)).point(lambda v:v*hit)
-        im.paste('#fff2cd',(1,4,w+1,h+4),alpha)
-        im.paste('#102f2e',(0,0,w,h),alpha)
-    if t>1.32:
-        sc=1+1.3*(1-smooth((t-1.32)/.18))
-        s=seal.resize((int(seal.width*sc),int(seal.height*sc)))
-        im.paste(s,(793-s.width//2,429-s.height//2),s)
-    encoder.send(im.tobytes())
-encoder.close()
+
+label=ImageFont.truetype('C:/Windows/Fonts/simkai.ttf',55)
+def render(night):
+    filename='finale-black.mp4' if night else 'finale.mp4'
+    def palette(im):
+        if night:
+            rgb=ImageOps.colorize(im.convert('L'),'#031320','#375979',mid='#0c2a3e')
+        else:
+            rgb=ImageOps.colorize(im.convert('L'),'#3c1617','#fff0cd',mid='#cc8053')
+        if im.mode=='RGBA':
+            rgb.putalpha(im.getchannel('A'))
+        return rgb
+    backdrop=palette(sky)
+    hills=[palette(layer) for layer in ridges]
+    ink=(185,221,240) if night else (128,27,17)
+    orb=(244,245,230,255) if night else (211,53,20,245)
+    banner=(7,24,42) if night else (149,29,16)
+    mark=ImageOps.colorize(seal.convert('L'),'#01162c','#f8de92') if night else seal
+    mark.putalpha(seal.getchannel('A'))
+    encoder=imageio_ffmpeg.write_frames(str(out/filename),(w,h),fps=fps,codec='libx264',quality=8,
+      output_params=['-profile:v','main','-movflags','+faststart','-preset','fast'])
+    encoder.send(None)
+    for frame in range(105):
+        t=frame/fps
+        im=backdrop.copy()
+        d=ImageDraw.Draw(im,'RGBA')
+        rise=smooth(t/1.25)
+        y=248-70*rise
+        d.ellipse((392,y-88,568,y+88),orb)
+        for k,layer in enumerate(hills):
+            offset=round((1-rise)*(k+1)*17)
+            im.paste(layer,(0,offset),layer)
+        for i,(x0,y0,b) in enumerate(birds):
+            x=x0+t*52
+            y=y0-t*10+5*math.sin(t*3+i)
+            lift=b*(.25+.17*math.cos(t*8+i))
+            d.line([(x-b,y-lift),(x-b*.5,y-lift*.8),(x,y),(x+b*.46,y-lift),(x+b,y-lift*1.2)],('#f9edcc' if night else '#432d22'),2)
+        for i,stroke in enumerate(strokes):
+            progress=smooth((t-.32-i*.23)/.35)
+            opacity=1-smooth((t-.9)/.33)
+            if progress and opacity:
+                for points in stroke:
+                    trail=points[:int(70*progress)]
+                    if night:
+                        trail=[(w-x,y) for x,y in trail]
+                    d.line(trail,(*ink,int(142*opacity)),width=2)
+        burst=t-.85
+        if burst>=0:
+            for k,(angle,speed,size,delay) in enumerate(particles):
+                s=burst-delay
+                if s<0:continue
+                radius=speed*(1-math.exp(-s*3.2))
+                x=480+math.cos(angle)*radius
+                y=344+math.sin(angle)*radius*.65+44*s*s
+                z=size*max(0,1-s/2.8)
+                color=(255,184,48,230) if k%5==0 else (*ink,200)
+                d.ellipse((x-z,y-z,x+z,y+z),color)
+        hit=smooth((t-.86)/.26)
+        if hit:
+            scale=1+.63*(1-hit)**2+.04*smooth((t-1.1)/2.4)
+            dx=int(w*(scale-1)/2);dy=int(h*(scale-1)/2)
+            alpha=mask.resize((w+2*dx,h+2*dy)).crop((dx,dy,w+dx,h+dy)).point(lambda v:v*hit)
+            im.paste('#08202b' if night else '#fff2cd',(1,4,w+1,h+4),alpha)
+            im.paste('#ffe9ac' if night else '#891a10',(0,0,w,h),alpha)
+        if t>1.32:
+            sc=1+1.3*(1-smooth((t-1.32)/.18))
+            s=mark.resize((int(seal.width*sc),int(seal.height*sc)))
+            im.paste(s,(793-s.width//2,429-s.height//2),s)
+        d.rounded_rectangle((337,545,623,626),radius=10,fill=(*banner,246),outline='#ffdf94',width=3)
+        d.text((480,585),'黑 方 胜' if night else '红 方 胜',fill='#fff0c7',font=label,anchor='mm',stroke_width=1)
+        encoder.send(im.tobytes())
+    encoder.close()
+
+render(False)
+render(True)

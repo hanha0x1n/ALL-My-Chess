@@ -107,3 +107,13 @@ section {padding:36px 12px}
 h2 {font:bold 38px/1.4 var(--brush); margin:16px 0 4px}
 .results {justify-content:center; gap:12px; margin-top:24px}
 .results button {padding:12px 19px}
+section.red {color:#951f15;background:linear-gradient(#fff7e6,#f7e3cf)}
+section.black {color:#f5dc9c;background:linear-gradient(#243f55,#0a1a29)}
+section.black .stamp {background:#122538;color:#f5dc9c}
+section.black .primary {color:#132937;background:#f5dc9c}
+section.red .primary {background:#98261c}
+@media(max-width:540px) {
+  #app {padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+  .info,.actions { margin-inline:6px }
+  .status {padding-inline:10px}
+}
