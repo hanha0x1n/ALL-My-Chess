@@ -8,7 +8,7 @@ export { position } from './coordinates.ts'
 export { opening, type Piece, type Side } from './pieces.ts'
 export const labels = { red: '红方', black: '黑方' }
 
-// 一份局面包含存活棋子、行棋方和可选的上一步、胜方。整局历史由 App.vue 保存。
+// 一份局面包含存活棋子、行棋方和可选的上一步、胜方。整局历史由 session.ts 管理。
 export interface Game {
   pieces: Piece[]
   turn: Side
