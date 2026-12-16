@@ -9,6 +9,8 @@ import imageio_ffmpeg
 
 out=Path('public')
 out.mkdir(exist_ok=True)
+films=Path('tools/films')
+films.mkdir(exist_ok=True)
 r=random.Random(27)
 rng=np.random.default_rng(27)
 W,H=1920,1200
@@ -113,7 +115,7 @@ def render(night):
     banner=(7,24,42) if night else (149,29,16)
     mark=ImageOps.colorize(seal.convert('L'),'#01162c','#f8de92') if night else seal
     mark.putalpha(seal.getchannel('A'))
-    encoder=imageio_ffmpeg.write_frames(str(out/filename),(w,h),fps=fps,codec='libx264',quality=8,
+    encoder=imageio_ffmpeg.write_frames(str(films/filename),(w,h),fps=fps,codec='libx264',quality=8,
       output_params=['-profile:v','main','-movflags','+faststart','-preset','fast'])
     encoder.send(None)
     for frame in range(105):

@@ -41,7 +41,8 @@ small {font: 500 13px/1.4 Georgia,serif; color:#546e65; letter-spacing:.04em}
 .status strong::before {content:''; height:11px; width:11px; border-radius:50%; background:currentColor}
 .status .red {color:var(--verm)}
 .status b {font-size:19px; color:#173a36}
-.playfield {grid-area:board; width:100%}
+.stage {position:relative;width:100%}
+.playfield { grid-area:board; width:100%}
 .info {
   grid-area:hint; margin-top:4px; background:#fffaedd9; border-radius:8px;
   padding:10px 8px; font-size:15px; text-align:center;
@@ -101,8 +102,6 @@ dialog {
   background:#faf5e9;color:#173a36;text-align:center; overflow:hidden;
 }
 dialog::backdrop {background:#071f20c9;backdrop-filter:blur(5px)}
-video {display:block;width:100%;aspect-ratio:4/3}
-.skip {position:absolute;right:10px;top:10px;padding:10px 17px;color:white;background:#163b39d9;border-radius:24px}
 section {padding:36px 12px}
 h2 {font:bold 38px/1.4 var(--brush); margin:16px 0 4px}
 .results {justify-content:center; gap:12px; margin-top:24px}

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ game: Game; selected: number | null }>()
+const props = defineProps<{ game: Game; selected: number | null; playing: boolean }>()
 defineEmits<{ choose: [at: number] }>()
 const cells = computed(() => {
   const points = Array<Piece | undefined>(90).fill(undefined)
@@ -10,7 +10,7 @@ const cells = computed(() => {
   return points
 })
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
-const glyphs = '車馬相仕帅炮兵象士将砲卒'
+const glyphs = { black: '車馬象士将砲卒', red: '車馬相仕帅炮兵' }
 const marks = [19, 25, 27, 29, 31, 33, 35, 54, 56, 58, 60, 62, 64, 70]
 const corners = [0, 1, 2, 3]
 function describe(at: number, piece?: Piece) {
@@ -43,14 +43,12 @@ function describe(at: number, piece?: Piece) {
         </g>
       </svg>
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
-        :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="!!game.winner"
+        :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
         :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
       <div v-for="piece in game.pieces" :key="'piece'+piece.id" aria-hidden="true"
         class="token" :class="[piece.side, { selected: selected===piece.at, recent: game.last?.to===piece.at }]"
         :style="{transform: 'translate('+(piece.at%9*100)+'%,'+Math.floor(piece.at/9)*100+'%)'}">
-        <span class="disc">
-          <i :style="{ '--glyph': glyphs.indexOf(piece.name) * 100 / (glyphs.length - 1) + '%' }" />
-        </span>
+        <span class="disc" :style="{ backgroundPositionX: glyphs[piece.side].indexOf(piece.name) * 100 / 6 + '%' }" />
       </div>
     </div>
   </div>
@@ -98,31 +96,19 @@ function describe(at: number, piece?: Piece) {
 .token {
   position:absolute; left:0; top:0; width:calc(100% / 9); height:10%; pointer-events:none;
   display:grid; place-items:center; transition:transform .21s ease-out;
-  --ink-top:#30241e; --ink-base:#101215; --ring:#483224;
-}
-.red {
-  --ink-top:#be3929; --ink-base:#86140e; --ring:#a4301e;
 }
 .disc {
-  position:relative; display:grid; place-items:center; width:90%; aspect-ratio:1;
-  border-radius:50%; transform:translateY(-3%);
-  background:repeating-linear-gradient(4deg,transparent 0 .32cqw,#a3631010 .36cqw .44cqw),
-    radial-gradient(circle at 41% 37%,#fff6d9 5%,#ffe5b2 55%,#eaba74 71%);
-  box-shadow:inset 0 .3cqw .23cqw #fff4d3, inset 0 -.24cqw .24cqw #a05c1e99,
-    0 0 0 .15cqw #93551e,0 .47cqw 0 #ba763b,0 .67cqw 0 #875025,
-    .16cqw 1cqw .63cqw #191f1c82;
-  transition:transform .16s ease-out;
+  width:88%; aspect-ratio:1;
+  background:url('/pieces.png') 0 0 / 700% 200% no-repeat;
+  filter:drop-shadow(.15cqw .6cqw .34cqw #27160580);
+  transition:transform .15s ease-in, filter .15s ease-in;
 }
-.disc::before {
-  content:''; position:absolute; inset:6.5%; border-radius:50%;
-  border:max(1px,.24cqw) solid var(--ring);
-  box-shadow:0 .16cqw 0 #fff7df, inset 0 .22cqw .24cqw #80401347;
+@media (max-resolution:1.5dppx) {
+  .disc { background-image:url('/pieces-small.png') }
 }
-.disc i {
-  width:72%; aspect-ratio:1; background:linear-gradient(155deg,var(--ink-top),var(--ink-base) 75%);
-  -webkit-mask: url('/pieces.png') var(--glyph) center / 1200% 100% no-repeat;
-  mask: url('/pieces.png') var(--glyph) center / 1200% 100% no-repeat;
-}
+.red .disc { background-position-y:100% }
+/* 棋子平移时先保持悬空，最后一段再着盘。 */
+.recent:not(.selected) .disc { transition-delay:.08s }
 /* 上一步留下静态珠白光环，当前选择抬起并显示四角。 */
 .recent { z-index:1 }
 .recent::before {
@@ -130,7 +116,7 @@ function describe(at: number, piece?: Piece) {
   box-shadow:0 0 .38cqw #344033,0 0 1.2cqw .26cqw white,inset 0 0 1cqw white;
 }
 .selected { z-index:2 }
-.selected .disc { transform:translateY(-15%); filter:drop-shadow(0 1cqw .45cqw #1a2f26ab) }
+.selected .disc { transform:translateY(-21%) scale(1.035); filter:drop-shadow(.25cqw 2.15cqw .62cqw #192017a8); transition-timing-function:ease-out }
 .selected::before {
   content:''; position:absolute; inset:2%; border-radius:50%; background:#04ad7f;
   box-shadow:0 .15cqw 1.35cqw .4cqw #08a17c;
