@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import BoardGrid from './BoardGrid.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { labels, type Game, type Piece } from '../game'
 
@@ -12,8 +13,8 @@ const cells = computed(() => {
 })
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 const glyphs = { black: '車馬象士将砲卒', red: '車馬相仕帅炮兵' }
-const marks = [19, 25, 27, 29, 31, 33, 35, 54, 56, 58, 60, 62, 64, 70].map(coordinates)
-const corners = [0, 1, 2, 3]
+const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
+
 function pieceTransform(at: number) {
   const { row, column } = coordinates(at)
   return `translate(${column * 100}%, ${row * 100}%)`
@@ -30,26 +31,8 @@ function describe(at: number, piece?: Piece) {
 
 <template>
   <div class="frame">
-    <div class="board" role="group" aria-label="中国象棋棋盘，黑方在上">
-      <svg class="grid" viewBox="0 0 900 1000" aria-hidden="true">
-        <g stroke="currentColor" fill="none" stroke-width="2.3">
-          <path v-for="n in ROWS" :key="n" :d="'M50 ' + (100*n-50) + 'h800'" />
-          <path v-for="n in COLUMNS - 2" :key="'v'+n" :d="'M' + (100*n+50) + ' 50v400m0 100v400'" />
-          <path d="M50 50V950M850 50V950M350 50l200 200M550 50L350 250M350 750l200 200M550 750L350 950" />
-          <rect x="42" y="42" width="816" height="916" stroke-width="4" />
-          <g v-for="{ row, column } in marks" :key="`m${row}-${column}`"
-            :transform="`translate(${50 + column * 100} ${50 + row * 100})`">
-            <template v-for="k in corners" :key="k">
-              <path v-if="(column !== 0 || k === 0 || k === 3) && (column !== COLUMNS - 1 || k === 1 || k === 2)"
-                d="M8 24V8H24" :transform="'rotate('+k*90+')'" stroke-width="3" />
-            </template>
-          </g>
-        </g>
-        <g text-anchor="middle" fill="currentColor" font-size="60" font-family="KaiTi, STKaiti, serif">
-          <text x="242" y="521">楚　河</text>
-          <text x="658" y="521">汉　界</text>
-        </g>
-      </svg>
+    <div class="board" :style="boardSize" role="group" aria-label="中国象棋棋盘，黑方在上">
+      <BoardGrid />
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
         :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
@@ -73,11 +56,11 @@ function describe(at: number, piece?: Piece) {
 .board {
   position: relative;
   width: 100%;
-  aspect-ratio: 9 / 10;
+  aspect-ratio: var(--columns) / var(--rows);
   container-type: inline-size;
   display:grid;
-  grid-template-columns: repeat(9,1fr);
-  grid-template-rows: repeat(10,1fr);
+  grid-template-columns: repeat(var(--columns),1fr);
+  grid-template-rows: repeat(var(--rows),1fr);
   color: #657362;
   border-radius: 1%;
   overflow: visible;
@@ -89,7 +72,6 @@ function describe(at: number, piece?: Piece) {
   user-select:none;
   -webkit-user-select:none;
 }
-.grid { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 1px 0 #ffffff90) }
 .point {
   position:relative; padding:0; border:0; background:none;
   display:grid; place-items:center; -webkit-tap-highlight-color: transparent;
@@ -102,7 +84,7 @@ function describe(at: number, piece?: Piece) {
   box-shadow:0 0 5px #394d44,0 0 10px #fff;
 }
 .token {
-  position:absolute; left:0; top:0; width:calc(100% / 9); height:10%; pointer-events:none;
+  position:absolute; left:0; top:0; width:calc(100% / var(--columns)); height:calc(100% / var(--rows)); pointer-events:none;
   display:grid; place-items:center; transition:transform .21s ease-out;
 }
 .disc {
