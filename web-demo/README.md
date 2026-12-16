@@ -88,3 +88,36 @@ Git 保存已提交的源码和配置。dist 只代表最近构建的内容，�
 网页和 Android 应用共用前端源码。单机样例可直接读取安装包内的网页资源，不依赖电脑上的 localhost。以后的在线对局还需要单独运行的后端服务。
 
 参考 [Capacitor 开发流程](https://capacitorjs.com/docs/basics/workflow)。
+
+## v0.6 将网页装进 Android 调试包
+
+本阶段的示例叫“象棋演示”，应用 ID 是 `com.allmychess.demo`。它用于测试回合切换，暂未实现完整对局。最低 API 为 26，编译和目标 API 为 37。
+
+### 文件分工
+
+- `src/App.vue` 管理回合和按钮，网页与 Android 共用。
+- `capacitor.config.ts` 指定应用名称、ID 和网页目录 `dist`。未配置远程服务器，应用从安装包读取网页。
+- `android/` 保存 Capacitor 生成的原生工程。它已存在，后续无需再次执行 `cap add android`。应用名和 ID 如有变更，也要同步修改原生工程。
+- `android/variables.gradle` 管理 SDK 版本，`android/app/build.gradle` 定义包名、安装版本和构建类型。
+- `android/app/src/main/assets/public/` 是网页副本，由同步操作生成。直接修改这里会在下一次同步时丢失。
+
+### 在 PowerShell 中重建
+
+进入 web-demo。如果刚从 Git 取回项目，先运行 `npm.cmd ci`。本机安装路径如下，换电脑时按实际位置修改。环境变量只在当前 PowerShell 及其子进程内生效。
+
+```powershell
+Set-Location E:\ALL-my-chess\02-code\web-demo
+$env:ANDROID_HOME = 'E:\Android\Sdk'
+$env:JAVA_HOME = 'E:\Android\Studio\jbr'
+npm.cmd run android:sync
+if ($LASTEXITCODE) { throw '网页构建或同步失败' }
+.\android\gradlew.bat -p android :app:assembleDebug
+```
+
+`android:sync` 先运行网页构建，再执行 `cap sync android`，把成品复制到原生工程并更新插件。修改 Vue 代码后也要执行这一步。若想使用 Android Studio，可运行 `npm.cmd run android:open` 打开已有工程。
+
+构建成功后，调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。调试签名用于本地验证。签名密钥、SDK 路径、Gradle 缓存和 APK 不提交 Git。
+
+### 在手机上验收
+
+用文件传输工具把自己生成的 APK 传到手机并安装。关闭电脑上的开发服务，手机断网后重新启动应用。初始应显示红帅，点击“模拟行棋”后应显示黑将、红方 1 步、黑方 0 步。点击“重新开始”后恢复红帅和 0 步。记录手机系统版本和实测结果。
