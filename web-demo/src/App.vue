@@ -23,7 +23,7 @@ const hint = computed(() => {
   if (game.value.winner) return '本局已结束，棋盘已锁定。'
   if (session.value.needsSelection) return '请先选择' + labels[game.value.turn] + '棋子。'
   const piece = game.value.pieces.find(p => p.at === session.value.selected)
-  return piece ? '已选「' + piece.name + '」，点落点移动，再点原处取消。' : '点选己方棋子，再点任意落点。'
+  return piece ? '已选「' + piece.name + '」，再点原处可取消。' : '点选己方棋子，再点任意落点。'
 })
 
 // 选子和取消只触发拿放音效。走子成功后等待移动动画接近结束再播放落子声。
@@ -62,7 +62,7 @@ function returnToBoard() {
     <header>
       <span class="stamp">弈</span>
       <h1>中国象棋</h1>
-      <small>v0.7.3</small>
+      <small>v1.9</small>
     </header>
     <div class="status" aria-live="polite">
       <strong :class="side">{{ state }}</strong>
@@ -78,7 +78,7 @@ function returnToBoard() {
     <div class="info">
       <p>{{ hint }}</p>
       <p v-if="game.winner">可重播绝杀，或重新开始一局。</p>
-      <p v-else>自由走子，不限走法。吃将或帅触发绝杀。</p>
+      <p v-else>自由走子，吃将或帅触发绝杀。</p>
     </div>
     <div class="actions">
       <button class="primary" :disabled="playing" @click="play">

@@ -15,12 +15,18 @@ body { margin:0 }
   min-height:100svh;
   display:grid;
   place-items:center;
-  padding: max(18px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
-    max(22px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  --top:max(18px,env(safe-area-inset-top));
+  --bottom:max(22px,env(safe-area-inset-bottom));
+  --left:max(12px,env(safe-area-inset-left));
+  --right:max(12px,env(safe-area-inset-right));
+  --room:calc(100svh - var(--top) - var(--bottom));
+  padding:var(--top) var(--right) var(--bottom) var(--left);
 }
 /* 默认按竖屏从上到下排布，下面的横屏规则会重排这些区域。 */
 main {
   width:min(100%, 590px);
+  /* 纵向留出标题、提示与操作区。超小窗口允许滚动，保证棋子可点。 */
+  width:min(100%, 590px, max(280px, calc((var(--room) - 246px) * .9)));
   display:grid;
   grid-template-columns: minmax(0,1fr);
   grid-template-areas: "brand" "turn" "board" "hint" "controls";
@@ -66,17 +72,19 @@ button svg {width:17px;height:17px;fill:currentColor}
   .primary:hover { background:#21685f }
 }
 /* 宽屏把操作区移到棋盘旁边，用可用高度限制棋盘大小。 */
-@media(min-width:700px) and (orientation:landscape) {
+@media(min-width:560px) and (orientation:landscape) {
   #app { background: radial-gradient(ellipse 30% 47% at 74% 47%,#faf5e6e8 14%,transparent 96%) }
   main {
     width:auto;
     grid-template-areas: "board brand" "board turn" "board hint" "board controls";
-    grid-template-columns:min(79vh, 54vw, 730px) clamp(270px, 25vw, 310px);
-    grid-template-rows:auto auto auto auto;
-    column-gap:clamp(32px,5vw,82px);row-gap:26px;align-content:center;
+    --panel:clamp(246px, 26vw, 310px);
+    --gutter:clamp(18px, 4vw, 82px);
+    --available:calc(100vw - var(--left) - var(--right) - var(--panel) - var(--gutter));
+    grid-template-columns:min(730px, var(--available), max(248px, calc((var(--room) - 6px) * .9))) var(--panel);
+    grid-template-rows:1fr auto auto 1fr;align-items:start;
+    column-gap:var(--gutter);row-gap:clamp(14px,3.2svh,26px);align-content:center;
   }
-  .playfield {align-self:center; height:0; display:flex;align-items:center;min-width:0}
-  .playfield > * {flex-shrink:0}
+  .playfield {align-self:center;min-width:0}
   header {justify-content:flex-start;align-self:end}
   .status {border-block:1px solid #17423c42;padding:16px 2px}
   .status strong {font-size:21px}
@@ -85,15 +93,23 @@ button svg {width:17px;height:17px;fill:currentColor}
   .actions {grid-template-columns:1fr 1fr;gap:12px}
   .actions .primary {grid-column:1 / -1;font-size:17px}
   .actions button {padding:15px 8px}
-  #app { min-height:max(100svh,400px) }
+
 }
-@media(min-width:700px) and (orientation:landscape) and (max-height:540px) {
-  main {row-gap:12px; grid-template-columns:min(78vh, 47vw) 275px}
+@media(min-width:560px) and (orientation:landscape) and (max-height:540px) {
+  #app {--top:max(8px,env(safe-area-inset-top)); --bottom:max(12px,env(safe-area-inset-bottom))}
+  main {row-gap:10px; grid-template-rows:auto auto auto auto;align-items:center}
+  header {align-self:center}
   .actions button {padding:10px 4px}
   .status {padding:10px 2px}
   .info {font-size:14px}
   .info p + p {font-size:13px}
   header h1 {font-size:32px}
+}
+/* 短竖屏压缩留白，横屏手机让棋盘与控制区并排。 */
+@media(orientation:portrait) and (max-height:740px) {
+  #app {--top:max(10px,env(safe-area-inset-top)); --bottom:max(12px,env(safe-area-inset-bottom))}
+  main {width:min(100%,max(280px,calc((var(--room) - 215px) * .9)));row-gap:8px}
+  .info {margin-top:0; padding:7px}
 }
 @media(max-width:380px) {
   main {row-gap:9px}
@@ -107,7 +123,7 @@ dialog {
   background:#faf5e9;color:#173a36;text-align:center; overflow:hidden;
 }
 dialog::backdrop {background:#071f20c9;backdrop-filter:blur(5px)}
-section {padding:36px 12px}
+dialog section {padding:36px 12px}
 h2 {font:bold 38px/1.4 var(--brush); margin:16px 0 4px}
 .results {justify-content:center; gap:12px; margin-top:24px}
 .results button {padding:12px 19px}
@@ -117,7 +133,7 @@ section.black .stamp {background:#122538;color:#f5dc9c}
 section.black .primary {color:#132937;background:#f5dc9c}
 section.red .primary {background:#98261c}
 @media(max-width:540px) {
-  #app {padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+  #app {--left:max(6px,env(safe-area-inset-left)); --right:max(6px,env(safe-area-inset-right))}
   .info,.actions { margin-inline:6px }
   .status {padding-inline:10px}
 }
