@@ -16,19 +16,24 @@ r = np.hypot(x, y)
 light = (-.52*x - .85*y) / np.maximum(r, .001)
 
 
+# v0.7.2 red 馬 occupied 296 × 295 samples on the 576 × 576 canvas.
+# Normalize visible bounds, not the font's em square or the outermost corner.
+glyph_size = (round(n * 296 / 576), round(n * 295 / 576))
+ring_inner = .821
+
+
 def glyph(ch):
     # Keep horizontal strokes level and center the actual printed area.
     mask = Image.new("L", (n, n))
     ImageDraw.Draw(mask).text((n/2, n/2), ch, fill=255, font=font, anchor="mm")
     mark = mask.crop(mask.getbbox())
-    # Fit the outermost strokes to the circular inset, including square glyphs.
-    rows, cols = np.nonzero(np.asarray(mark) > 100)
-    radius = np.hypot((cols-mark.width/2)/.483, (rows-mark.height/2)/.435).max()
-    scale = min(.721*n/radius, .606*n/mark.width, .575*n/mark.height)
-    mark = mark.resize((round(scale*mark.width), round(scale*mark.height)), Image.Resampling.LANCZOS)
+    mark = mark.resize(glyph_size, Image.Resampling.LANCZOS)
     ink = Image.new("L", (n, n))
     ink.paste(mark, ((n - mark.width)//2, round(.454*n - mark.height/2)))
-    return np.asarray(ink, dtype=float) / 255
+    alpha = np.asarray(ink, dtype=float) / 255
+    if r[alpha > .4].max() > ring_inner - .035:
+        raise ValueError(f"{ch} is too close to the engraved ring")
+    return alpha
 
 
 def piece(ch, side, seed):
@@ -42,15 +47,15 @@ def piece(ch, side, seed):
     wall = (y > 0) & (side_r <= .986)
     rgb = np.array([164, 92, 40]) + (24*np.cos(x*5) - 16*x + grain - 36*side_r**9)[:,:,None]
     # Rim with a polished bevel, engraved circle and recessed maple face.
-    depth = np.interp(r, [0,.59,.76,.787,.81,.84,.865,.9,.94,.985,1],
+    depth = np.interp(r, [0,.59,.78,.817,.84,.866,.89,.91,.94,.985,1],
                        [7,0,-8,-27,-7,4,-3,-9,-23,-53,-89])
-    bevel = np.interp(r, [0,.75,.798,.84,.862,.89,.933,.985,1],
+    bevel = np.interp(r, [0,.77,.822,.862,.887,.912,.94,.985,1],
                        [0,0,-24,0,7,32,72,60,14])
     tone = grain + depth + light*bevel - 7*x - 9*y
     wood = [249, 213, 154] + tone[:,:,None]*[.8, 1, 1.13]
     ink = np.array([153, 22, 12] if side else [33, 25, 20])
-    wood[(r > .79) & (r < .826)] = ink + 12
-    wood[(r > .847) & (r < .856)] = ink + 38
+    wood[(r > ring_inner) & (r < .855)] = ink + 12
+    wood[(r > .874) & (r < .883)] = ink + 38
     rgb = np.where((r <= 1)[:,:,None], wood, rgb)
     mark = glyph(ch)
     edge = np.roll(mark, (4, 2), axis=(0, 1))

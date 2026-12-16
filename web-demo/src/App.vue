@@ -70,7 +70,7 @@ function returnToBoard() {
     <header>
       <span class="stamp">弈</span>
       <h1>中国象棋</h1>
-      <small>v0.7.2</small>
+      <small>v0.7.3</small>
     </header>
     <div class="status" aria-live="polite">
       <strong :class="side">{{ state }}</strong>

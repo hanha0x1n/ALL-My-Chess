@@ -118,8 +118,8 @@ function describe(at: number, piece?: Piece) {
 .selected { z-index:2 }
 .selected .disc { transform:translateY(-21%) scale(1.035); filter:drop-shadow(.25cqw 2.15cqw .62cqw #192017a8); transition-timing-function:ease-out }
 .selected::before {
-  content:''; position:absolute; inset:2%; border-radius:50%; background:#04ad7f;
-  box-shadow:0 .15cqw 1.35cqw .4cqw #08a17c;
+  content:''; position:absolute; inset:4%; border-radius:50%; background:#04ad7f66;
+  box-shadow:0 .12cqw .95cqw .19cqw #08a17c66;
 }
 .selected::after {
   content:''; position:absolute; inset:-3% -2% 0; border-radius:12%;
