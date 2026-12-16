@@ -1,3 +1,5 @@
+// Android 根工程的构建配置，指定插件和下载依赖的仓库。
+// 普通应用自身的包名和版本在 app/build.gradle。
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 
 buildscript {

@@ -1,3 +1,5 @@
+# 离线绘制山水背景，保留早期演示动画的生成流程。
+# 现行绝杀效果由 Finale.vue 负责，日常开发无需运行本脚本。
 """Render the original landscape and the 3.5 s 'Jue Sha' clip, offline.
 Python with Pillow, numpy and imageio-ffmpeg. Run in web-demo with Windows KaiTi.
 """
@@ -98,6 +100,7 @@ seal=seal.rotate(-6,expand=True)
 fps=30
 
 label=ImageFont.truetype('C:/Windows/Fonts/simkai.ttf',55)
+# 分别渲染不同光照下的演示画面。
 def render(night):
     filename='finale-black.mp4' if night else 'finale.mp4'
     def palette(im):

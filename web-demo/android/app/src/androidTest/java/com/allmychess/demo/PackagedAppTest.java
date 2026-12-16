@@ -1,3 +1,5 @@
+// 设备测试用于检查安装包标识和内置网页入口。
+// 需要 Android 设备或模拟器，网页的 npm 测试不会运行它。
 package com.allmychess.demo;
 
 import static org.junit.Assert.*;
@@ -18,7 +20,7 @@ public class PackagedAppTest {
 
     @Test
     public void useAppContext() throws Exception {
-        // Check the installed application ID and the local web entry point.
+        // 读取被测应用的资源，确认安装包内确实带有非空的首页。
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
         assertEquals("com.allmychess.demo", appContext.getPackageName());

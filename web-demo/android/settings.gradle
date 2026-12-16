@@ -1,3 +1,5 @@
+// 列出参与 Android 构建的模块。
+// 包含普通应用和 Capacitor 同步生成的模块清单。
 include ':app'
 
 apply from: 'capacitor.settings.gradle'
