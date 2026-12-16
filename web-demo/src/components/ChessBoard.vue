@@ -6,9 +6,9 @@ import { hitsPoint } from '../pointHit'
 import BoardGrid from './BoardGrid.vue'
 import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
-import { labels, type Game, type Piece } from '../game'
+import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ game: Game; selected: number | null; playing: boolean }>()
+const props = defineProps<{ game: Game; selected: number | null; playing: boolean; targets?: number[] }>()
 const emit = defineEmits<{ choose: [at: number] }>()
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
@@ -35,7 +35,8 @@ function describe(at: number, piece?: Piece) {
   const point = `第${row + 1}行第${column + 1}列`
   const trace = props.game.last?.from === at ? '，上一步起点' :
     props.game.last?.to === at ? '，上一步落点' : ''
-  return point + trace + (piece ? labels[piece.side] + piece.name : '空位')
+  return point + trace + (piece ? labels[piece.side] + piece.name : '空位') +
+    (props.targets?.includes(at) ? (piece ? '，可吃' : '，可走') : '')
 }
 </script>
 
@@ -45,8 +46,9 @@ function describe(at: number, piece?: Piece) {
       <BoardGrid />
       <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
-        :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
-        :class="{ origin: game.last?.from === at }" @click="choosePoint($event, at)" />
+        :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || finished(game)"
+        :class="{ origin: game.last?.from === at, legal: targets?.includes(at), capture: !!piece,
+          check: game.checked && piece?.kind === 'general' && piece.side === game.turn }" @click="choosePoint($event, at)" />
       <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
       <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece"
         :selected="selected === piece.at" :recent="game.last?.to === piece.at" />
@@ -94,4 +96,14 @@ function describe(at: number, piece?: Piece) {
   background:radial-gradient(circle,#fff 0 32%, #fff7 40%, transparent 65%);
   box-shadow:0 0 5px #394d44,0 0 10px #fff;
 }
+/* 可吃与将军标记围绕棋子外沿，始终保留上一步的白圈。 */
+.legal::after, .check::after {
+  content:''; position:absolute; inset:35%; border-radius:50%; pointer-events:none;
+  background:#12634b; border:1.5px solid #eeffd8; box-shadow:0 1px 4px #133e33aa;
+}
+.legal.capture::after, .check::after {
+  inset:1%; border:max(2px,.48cqw) solid #ffce53; background:none; z-index:3;
+  box-shadow:0 0 0 1px #93520b, 0 0 6px #ffe17a;
+}
+.check::after {border-color:#cf2d16;box-shadow:0 0 8px 2px #de3418a8}
 </style>

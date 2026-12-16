@@ -45,24 +45,21 @@ test('炮八平五只改变 25 号红炮的位置，另一枚炮和历史局面�
   deepStrictEqual(start.pieces, opening())
 })
 
-// 使用自由走子演示构造吃子场景。此处只验证身份和结算，不判断走法是否合法。
+// 左红炮隔着黑炮吃掉左黑马。
 test('吃子后只移除被吃的身份，重新开局仍有完整且独立的 32 枚', () => {
   const start: Game = { pieces: opening(), turn: 'red' }
-  const next = move(start, 64, 19)
+  const next = move(start, 64, 1)
   ok(next)
   strictEqual(next.pieces.length, 31)
-  strictEqual(next.pieces.some(p => p.id === 9), false)
-  strictEqual(next.pieces.find(p => p.at === 19)?.id, 25)
+  strictEqual(next.pieces.some(p => p.id === 1), false)
+  strictEqual(next.pieces.find(p => p.at === 1)?.id, 25)
   const fresh = opening()
   deepStrictEqual(fresh, start.pieces)
   fresh.forEach((piece, i) => notStrictEqual(piece, start.pieces[i]))
 })
 
-test('红黑双方都能以将帅种类触发演示终局，终局不再接受走子', () => {
+test('不能越过走法限制直接吃掉将帅', () => {
   for (const [turn, from, to] of [['red', 64, 4], ['black', 19, 85]] as const) {
-    const end = move({ pieces: opening(), turn }, from, to)
-    ok(end)
-    strictEqual(end.winner, turn)
-    strictEqual(move(end, turn === 'red' ? 0 : 81, 45), undefined)
+    strictEqual(move({ pieces: opening(), turn }, from, to), undefined)
   }
 })

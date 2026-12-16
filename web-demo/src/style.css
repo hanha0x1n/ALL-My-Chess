@@ -137,3 +137,9 @@ section.red .primary {background:#98261c}
   .info,.actions { margin-inline:6px }
   .status {padding-inline:10px}
 }
+
+.status button { padding:6px; font-size:14px; border-radius:6px }
+.warning { color:var(--verm); font-weight:bold }
+@media (orientation:portrait), (max-width:559px) {
+  .actions.review { grid-template-columns:1fr 1fr 1.15fr }
+}
