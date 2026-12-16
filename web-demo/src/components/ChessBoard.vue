@@ -15,7 +15,10 @@ const cells = computed(() => {
   return points
 })
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
-const glyphs = { black: '車馬象士将砲卒', red: '車馬相仕帅炮兵' }
+// 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
+const glyphColumn: Record<Piece['kind'], number> = {
+  rook: 0, horse: 1, elephant: 2, advisor: 3, general: 4, cannon: 5, pawn: 6,
+}
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 
 // 位移百分比按单个格子的宽高计算，棋子因此能随棋盘一起缩放。
@@ -45,7 +48,7 @@ function describe(at: number, piece?: Piece) {
       <div v-for="piece in game.pieces" :key="'piece'+piece.id" aria-hidden="true"
         class="token" :class="[piece.side, { selected: selected===piece.at, recent: game.last?.to===piece.at }]"
         :style="{ transform: pieceTransform(piece.at) }">
-        <span class="disc" :style="{ backgroundPositionX: glyphs[piece.side].indexOf(piece.name) * 100 / 6 + '%' }" />
+        <span class="disc" :style="{ backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
       </div>
     </div>
   </div>
