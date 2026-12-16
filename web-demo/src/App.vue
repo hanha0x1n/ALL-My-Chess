@@ -19,7 +19,7 @@ function resetGame() {
 <template>
   <main class="game">
     <h1>中国象棋</h1>
-    <p>项目开发版本 v0.4</p>
+    <p>项目开发版本 v0.6</p>
 
     <section aria-live="polite" aria-atomic="true">
       <span class="piece" :class="{ red: currentPlayer === '红方' }" aria-hidden="true">
