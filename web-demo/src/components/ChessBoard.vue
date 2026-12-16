@@ -1,20 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { labels, type Game, type Piece } from '../game'
 
 const props = defineProps<{ game: Game; selected: number | null; playing: boolean }>()
 defineEmits<{ choose: [at: number] }>()
 const cells = computed(() => {
-  const points = Array<Piece | undefined>(90).fill(undefined)
+  const points = Array<Piece | undefined>(POINT_COUNT).fill(undefined)
   for (const piece of props.game.pieces) points[piece.at] = piece
   return points
 })
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 const glyphs = { black: '車馬象士将砲卒', red: '車馬相仕帅炮兵' }
-const marks = [19, 25, 27, 29, 31, 33, 35, 54, 56, 58, 60, 62, 64, 70]
+const marks = [19, 25, 27, 29, 31, 33, 35, 54, 56, 58, 60, 62, 64, 70].map(coordinates)
 const corners = [0, 1, 2, 3]
+function pieceTransform(at: number) {
+  const { row, column } = coordinates(at)
+  return `translate(${column * 100}%, ${row * 100}%)`
+}
+
 function describe(at: number, piece?: Piece) {
-  const point = '第' + (Math.floor(at / 9) + 1) + '行第' + (at % 9 + 1) + '列'
+  const { row, column } = coordinates(at)
+  const point = `第${row + 1}行第${column + 1}列`
   const trace = props.game.last?.from === at ? '，上一步起点' :
     props.game.last?.to === at ? '，上一步落点' : ''
   return point + trace + (piece ? labels[piece.side] + piece.name : '空位')
@@ -26,13 +33,14 @@ function describe(at: number, piece?: Piece) {
     <div class="board" role="group" aria-label="中国象棋棋盘，黑方在上">
       <svg class="grid" viewBox="0 0 900 1000" aria-hidden="true">
         <g stroke="currentColor" fill="none" stroke-width="2.3">
-          <path v-for="n in 10" :key="n" :d="'M50 ' + (100*n-50) + 'h800'" />
-          <path v-for="n in 7" :key="'v'+n" :d="'M' + (100*n+50) + ' 50v400m0 100v400'" />
+          <path v-for="n in ROWS" :key="n" :d="'M50 ' + (100*n-50) + 'h800'" />
+          <path v-for="n in COLUMNS - 2" :key="'v'+n" :d="'M' + (100*n+50) + ' 50v400m0 100v400'" />
           <path d="M50 50V950M850 50V950M350 50l200 200M550 50L350 250M350 750l200 200M550 750L350 950" />
           <rect x="42" y="42" width="816" height="916" stroke-width="4" />
-          <g v-for="m in marks" :key="'m'+m" :transform="'translate('+(50+100*(m%9))+' '+(50+Math.floor(m/9)*100)+')'">
+          <g v-for="{ row, column } in marks" :key="`m${row}-${column}`"
+            :transform="`translate(${50 + column * 100} ${50 + row * 100})`">
             <template v-for="k in corners" :key="k">
-              <path v-if="(m%9!==0 || k===0 || k===3) && (m%9!==8 || k===1 || k===2)"
+              <path v-if="(column !== 0 || k === 0 || k === 3) && (column !== COLUMNS - 1 || k === 1 || k === 2)"
                 d="M8 24V8H24" :transform="'rotate('+k*90+')'" stroke-width="3" />
             </template>
           </g>
@@ -47,7 +55,7 @@ function describe(at: number, piece?: Piece) {
         :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
       <div v-for="piece in game.pieces" :key="'piece'+piece.id" aria-hidden="true"
         class="token" :class="[piece.side, { selected: selected===piece.at, recent: game.last?.to===piece.at }]"
-        :style="{transform: 'translate('+(piece.at%9*100)+'%,'+Math.floor(piece.at/9)*100+'%)'}">
+        :style="{ transform: pieceTransform(piece.at) }">
         <span class="disc" :style="{ backgroundPositionX: glyphs[piece.side].indexOf(piece.name) * 100 / 6 + '%' }" />
       </div>
     </div>

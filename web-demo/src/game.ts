@@ -1,3 +1,8 @@
+import { isPosition, position, ROWS } from './coordinates.ts'
+
+// 兼容原来的测试和引擎实验入口。
+export { position }
+
 export type Side = 'red' | 'black'
 export interface Piece {
   id: number
@@ -7,15 +12,12 @@ export interface Piece {
 }
 export const labels = { red: '红方', black: '黑方' }
 
-// 黑方在上。按行编号，从左上角 0 到右下角 89。
-export const position = (row: number, column: number) => row * 9 + column
-
 export function opening(): Piece[] {
   const pieces: Piece[] = []
   for (const side of ['black', 'red'] as const) {
     const red = side === 'red'
     const put = (row: number, col: number, name: string) => {
-      pieces.push({ id: pieces.length, side, name, at: position(red ? 9 - row : row, col) })
+      pieces.push({ id: pieces.length, side, name, at: position(red ? ROWS - 1 - row : row, col) })
     }
     Array.from(red ? '車馬相仕帅仕相馬車' : '車馬象士将士象馬車')
       .forEach((name, col) => put(0, col, name))
@@ -34,10 +36,10 @@ export interface Game {
 
 // v0.7 只验证点选、移动、吃子和视频。正式走法与将死判定留给规则引擎。
 export function move(game: Game, from: number, to: number): Game | undefined {
+  if (game.winner || !isPosition(from) || !isPosition(to)) return
   const active = game.pieces.find(piece => piece.at === from)
   const taken = game.pieces.find(piece => piece.at === to)
-  if (game.winner || active?.side !== game.turn || taken?.side === game.turn ||
-      !Number.isInteger(to) || to < 0 || to >= 90) return
+  if (active?.side !== game.turn || taken?.side === game.turn) return
   return {
     pieces: game.pieces.filter(piece => piece !== taken)
       .map(piece => piece === active ? { ...piece, at: to } : piece),
