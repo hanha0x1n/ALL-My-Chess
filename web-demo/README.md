@@ -72,3 +72,19 @@ npm.cmd run preview
 ```
 
 预览服务读取上次生成的 `dist`。修改源码后想立即看效果，用 `npm.cmd run dev`。想更新预览内容，重新运行构建。
+
+## 构建、预览与部署
+
+| 目的 | 怎么做 | 如何确认 |
+| --- | --- | --- |
+| 在电脑上开发 | 用 npm.cmd run dev 启动开发服务 | 保存 App.vue 后，打开的开发页面随之更新 |
+| 生成可交付文件 | 用 npm.cmd run build 生成 dist | dist/index.html 引用构建后的 JS 和 CSS |
+| 本地验收 | 用 npm.cmd run preview 查看 dist | 能模拟行棋并重置。改源码后要重新构建才会更新预览 |
+| 发布静态网页（后续） | 将 dist 目录里的内容部署到静态托管服务 | 关闭本机服务，其他设备仍能通过托管地址访问新版本 |
+| Android 真机调试（v0.6 目标） | 用 Capacitor 同步 dist 到 Android 工程，再构建并安装调试包 | 断开电脑，手机仍能独立启动并操作回合样例 |
+
+Git 保存已提交的源码和配置。dist 只代表最近构建的内容，不能代替版本历史。提交、合并或打标签本身都不会把本项目发布到网上。当前未配置自动部署。
+
+网页和 Android 应用共用前端源码。单机样例可直接读取安装包内的网页资源，不依赖电脑上的 localhost。以后的在线对局还需要单独运行的后端服务。
+
+参考 [Capacitor 开发流程](https://capacitorjs.com/docs/basics/workflow)。
