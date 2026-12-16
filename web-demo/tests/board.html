@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- 开发时打开 /tests/board.html，单独观察局面数据怎样驱动棋子显示。
+     使用普通棋盘样式和组件，正式入口仍为项目根目录的 index.html。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>棋子绘制实验 · 中国象棋</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createApp } from 'vue'
+      import '../src/style.css'
+      import BoardPreview from './BoardPreview.vue'
+      createApp(BoardPreview).mount('#app')
+    </script>
+  </body>
+</html>
