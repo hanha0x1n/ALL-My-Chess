@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 声明普通应用的入口、文件共享配置和网络权限。
+     应用在系统中的启动方式由这里决定，网页入口随构建结果打包。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
@@ -9,6 +11,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- 桌面图标启动 MainActivity。 -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
@@ -24,6 +27,7 @@
 
         </activity>
 
+        <!-- 文件共享范围另见 res/xml/file_paths.xml。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -1,3 +1,5 @@
+<!-- Vite 初始化时留下的 Vue 示例，展示计数按钮和静态资源。
+     普通棋盘没有引用它，实际入口是 src/App.vue。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
 import heroImg from '../assets/hero.png'

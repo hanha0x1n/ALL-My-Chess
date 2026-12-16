@@ -1,3 +1,5 @@
+// 用线段端点检查横纵线、河界、九宫和兵炮位。
+// 这里验证绘图数据，手机上的显示效果另用浏览器和真机检查。
 import { deepStrictEqual, strictEqual } from 'node:assert'
 import { test } from 'node:test'
 import { diagonals, horizontal, marks, riverY, STEP, vertical, viewBox } from '../src/boardGeometry.ts'

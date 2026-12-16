@@ -1,3 +1,5 @@
+<!-- 将底图、90 个点击区和棋子叠在同一块棋盘上，显示选中和上一步标记。
+     点击只上报编号。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
 import BoardGrid from './BoardGrid.vue'
@@ -6,6 +8,7 @@ import { labels, type Game, type Piece } from '../game'
 
 const props = defineProps<{ game: Game; selected: number | null; playing: boolean }>()
 defineEmits<{ choose: [at: number] }>()
+// 空位也可以被点到，所以先建满 90 个位置，再按编号放入现有棋子。
 const cells = computed(() => {
   const points = Array<Piece | undefined>(POINT_COUNT).fill(undefined)
   for (const piece of props.game.pieces) points[piece.at] = piece
@@ -15,11 +18,13 @@ const cells = computed(() => {
 const glyphs = { black: '車馬象士将砲卒', red: '車馬相仕帅炮兵' }
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 
+// 位移百分比按单个格子的宽高计算，棋子因此能随棋盘一起缩放。
 function pieceTransform(at: number) {
   const { row, column } = coordinates(at)
   return `translate(${column * 100}%, ${row * 100}%)`
 }
 
+// 程序行列从 0 开始，给屏幕阅读器的描述从 1 开始。
 function describe(at: number, piece?: Piece) {
   const { row, column } = coordinates(at)
   const point = `第${row + 1}行第${column + 1}列`
@@ -33,6 +38,7 @@ function describe(at: number, piece?: Piece) {
   <div class="frame">
     <div class="board" :style="boardSize" role="group" aria-label="中国象棋棋盘，黑方在上">
       <BoardGrid />
+      <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
         :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
@@ -46,6 +52,7 @@ function describe(at: number, piece?: Piece) {
 </template>
 
 <style scoped>
+/* 木框、底纹和线条颜色。更换主题时先看这里。 */
 .frame {
   width: 100%;
   padding: 1.6%;
@@ -78,6 +85,7 @@ function describe(at: number, piece?: Piece) {
 }
 .point:focus-visible { outline:3px solid #08665d; outline-offset:-3px; z-index:4 }
 .point:disabled { background:transparent; cursor:default }
+/* 上一步的起点是空位，白圈跟随交叉点；终点的光环跟随棋子。 */
 .origin::before {
   content:''; position:absolute; inset:31%; border:max(1.5px,.3cqw) solid white; border-radius:50%;
   background:radial-gradient(circle,#fff 0 32%, #fff7 40%, transparent 65%);

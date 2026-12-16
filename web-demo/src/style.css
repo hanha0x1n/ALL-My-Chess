@@ -1,3 +1,5 @@
+/* 普通棋盘的公共样式，控制页面背景、标题、状态栏、操作按钮和结算弹窗。
+   棋盘木框与棋子样式在 ChessBoard.vue，底图线条在 BoardGrid.vue。 */
 :root {
   font: 16px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif;
   color: #173a36;
@@ -16,6 +18,7 @@ body { margin:0 }
   padding: max(18px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
     max(22px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
 }
+/* 默认按竖屏从上到下排布，下面的横屏规则会重排这些区域。 */
 main {
   width:min(100%, 590px);
   display:grid;
@@ -62,6 +65,7 @@ button svg {width:17px;height:17px;fill:currentColor}
   button:not(:disabled):hover { filter:brightness(.95) }
   .primary:hover { background:#21685f }
 }
+/* 宽屏把操作区移到棋盘旁边，用可用高度限制棋盘大小。 */
 @media(min-width:700px) and (orientation:landscape) {
   #app { background: radial-gradient(ellipse 30% 47% at 74% 47%,#faf5e6e8 14%,transparent 96%) }
   main {
@@ -97,6 +101,7 @@ button svg {width:17px;height:17px;fill:currentColor}
   .info p + p {font-size:12px}
   button {font-size:14px}
 }
+/* 对局结果弹窗及其遮罩。 */
 dialog {
   padding:0; border:none; border-radius:14px; width:min(92vw,115vh,760px);
   background:#faf5e9;color:#173a36;text-align:center; overflow:hidden;

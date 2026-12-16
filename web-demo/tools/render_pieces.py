@@ -1,3 +1,5 @@
+# 离线生成木质棋子的大图和缩略图。程序运行时直接读取图片。
+# 调整字形、纹理或排列顺序时，对照 ChessBoard.vue 中的贴图索引。
 """Build the two rows of seven wood pieces. Requires Pillow, NumPy and Noto Serif SC."""
 from pathlib import Path
 
@@ -22,6 +24,7 @@ glyph_size = (round(n * 296 / 576), round(n * 295 / 576))
 ring_inner = .821
 
 
+# 单独处理字形，让不同汉字在圆形棋面上大小接近。
 def glyph(ch):
     # Keep horizontal strokes level and center the actual printed area.
     mask = Image.new("L", (n, n))
@@ -36,6 +39,7 @@ def glyph(ch):
     return alpha
 
 
+# 逐枚合成木纹、边缘和阵营对应的文字。
 def piece(ch, side, seed):
     rng = np.random.default_rng(seed)
     # Cut across wavy fibres at a slightly different angle for each piece.

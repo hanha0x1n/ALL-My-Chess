@@ -1,3 +1,5 @@
+// 检查交叉点编号、反向换算、边界和一次实际走子。
+// 先用已知答案定位错误，再遍历整盘排除漏点或重复。
 import { deepStrictEqual, strictEqual, throws } from 'node:assert'
 import { test } from 'node:test'
 import { coordinates, isPosition, POINT_COUNT } from '../src/coordinates.ts'
@@ -28,6 +30,7 @@ test('从左到右逐行数，90 个交叉点应依次得到 0 到 89', () => {
   }
 })
 
+// 从这里开始同时验证反向换算和非法输入。
 test('90 个编号唯一，均可还原出原来的行和列', () => {
   strictEqual(POINT_COUNT, 90)
   const seen = new Set<number>()

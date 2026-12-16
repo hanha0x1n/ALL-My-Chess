@@ -1,8 +1,11 @@
+// 用浏览器音频接口合成并缓存拿子和落子两种声音。App.vue 负责决定播放时机。
+// 当前使用合成音，真实录音与手机延迟优化仍待处理。
 // 拿起时听到短促的轻响，放下时多一层棋盘共鸣。只在首次点子时创建音频上下文。
 type Action = 'lift' | 'place'
 let context: AudioContext | undefined
 const sounds = new Map<Action, AudioBuffer>()
 
+// 混合短促的敲击声和逐渐衰减的共鸣，得到一段可重复播放的声音数据。
 function wood(context: AudioContext, action: Action) {
   const lift = action === 'lift'
   const buffer = context.createBuffer(1, Math.round(context.sampleRate * (lift ? .088 : .18)), context.sampleRate)
@@ -21,6 +24,7 @@ function wood(context: AudioContext, action: Action) {
   return buffer
 }
 
+// 复用音频数据，每次新建播放节点。delay 的单位是秒。
 export function playPiece(action: Action, delay = 0) {
   try {
     context ??= new AudioContext({ latencyHint: 'interactive' })

@@ -1,3 +1,5 @@
+<!-- 播放可跳过的“绝杀”动画，预览和实战结算共用。结束时通知 App.vue。
+     这里只管理播放过程，胜负由局面数据决定。 -->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
@@ -9,6 +11,7 @@ onMounted(() => {
   // 即使系统关闭动画，仍然会自动收起。
   timer = window.setTimeout(() => emit('done'), 1650)
 })
+// 跳过动画会卸载组件，清掉定时器可避免重复通知。
 onUnmounted(() => window.clearTimeout(timer))
 </script>
 
@@ -26,6 +29,7 @@ onUnmounted(() => window.clearTimeout(timer))
           <stop offset="1" stop-color="#ffae00" stop-opacity="0"/>
         </linearGradient>
       </defs>
+      <!-- 先扫出底色，再盖上字形，最后闪过亮光。 -->
       <g class="brush" transform="rotate(-10 220 120)">
         <path fill="#34190f" d="M4 136 68 120 36 117 123 99 96 96 300 81 262 90 430 83 356 101 409 100 293 131 341 130 156 151 179 145 19 151 73 137Z"/>
         <path fill="#8c3314" d="M0 132 194 107 132 108 440 84 248 123 288 125 35 145 95 133Z"/>
@@ -61,6 +65,7 @@ svg {width:50%; height:auto; overflow:visible; filter:drop-shadow(0 3px 3px #421
 .brush { animation:sweep .31s .12s both }
 .letters { filter:drop-shadow(0 5px 0 #73320d); animation:stamp .33s .19s both }
 .flash { animation:shine .48s .3s both;filter:drop-shadow(0 0 9px #ffbb30) }
+/* 对应笔刷、文字、亮光和整层淡出四段动画。 */
 @keyframes sweep {
   from { transform:rotate(-10deg) scaleX(0) }
   to { transform:rotate(-10deg) scaleX(1) }
