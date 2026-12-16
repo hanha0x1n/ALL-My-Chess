@@ -10,5 +10,7 @@ export function hitsPoint(x: number, y: number, cell: CellBounds): boolean {
   if (width <= 0 || height <= 0) return false
   const dx = x - (left + width / 2)
   const dy = y - (top + height / 2)
-  return Math.hypot(dx, dy) <= Math.min(width, height) * RADIUS_RATIO
+  // 距离和半径都非负，比较平方就能保留边界上的有效点击。
+  const radius = Math.min(width, height) * RADIUS_RATIO
+  return dx * dx + dy * dy <= radius * radius
 }
