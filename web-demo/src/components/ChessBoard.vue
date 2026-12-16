@@ -1,14 +1,26 @@
 <!-- 将底图、90 个点击区和棋子叠在同一块棋盘上，显示选中和上一步标记。
-     点击只上报编号。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
+     点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
+import { hitsPoint } from '../pointHit'
 import BoardGrid from './BoardGrid.vue'
 import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { labels, type Game, type Piece } from '../game'
 
 const props = defineProps<{ game: Game; selected: number | null; playing: boolean }>()
-defineEmits<{ choose: [at: number] }>()
+const emit = defineEmits<{ choose: [at: number] }>()
+
+// 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
+function choosePoint(event: MouseEvent, at: number) {
+  // 键盘和辅助技术激活按钮时没有实际落点，沿用按钮自身的编号。
+  if (event.detail !== 0) {
+    const cell = (event.currentTarget as HTMLButtonElement).getBoundingClientRect()
+    if (!hitsPoint(event.clientX, event.clientY, cell)) return
+  }
+  emit('choose', at)
+}
+
 // 空位也可以被点到，所以先建满 90 个位置，再按编号放入现有棋子。
 const cells = computed(() => {
   const points = Array<Piece | undefined>(POINT_COUNT).fill(undefined)
@@ -34,7 +46,7 @@ function describe(at: number, piece?: Piece) {
       <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
-        :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
+        :class="{ origin: game.last?.from === at }" @click="choosePoint($event, at)" />
       <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
       <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece"
         :selected="selected === piece.at" :recent="game.last?.to === piece.at" />
