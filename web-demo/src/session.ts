@@ -45,9 +45,10 @@ export function canUndo(session: Session): boolean {
 }
 
 // 恢复整份局面，连同被吃的棋子、行棋方和上一步提示一起恢复。
-export function undo(session: Session) {
-  if (!canUndo(session)) return
+export function undo(session: Session): boolean {
+  if (!canUndo(session)) return false
   session.history.pop()
   session.selected = null
   session.needsSelection = false
+  return true
 }

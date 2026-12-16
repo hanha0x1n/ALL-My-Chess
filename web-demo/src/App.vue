@@ -39,6 +39,11 @@ function handlePoint(at: number) {
   if (game.value.winner) play()
 }
 
+// 只有实际退回一步才发声，预览动画、开局和终局都不会误触发。
+function handleUndo() {
+  if (!playing.value && undo(session.value)) playPiece('undo')
+}
+
 function reset() {
   session.value = createSession()
 }
@@ -62,7 +67,7 @@ function returnToBoard() {
     <header>
       <span class="stamp">弈</span>
       <h1>中国象棋</h1>
-      <small>v1.9</small>
+      <small>v1.9.1</small>
     </header>
     <div class="status" aria-live="polite">
       <strong :class="side">{{ state }}</strong>
@@ -85,7 +90,7 @@ function returnToBoard() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5 20 12 6 20.5Z"/></svg>
         {{ game.winner ? '重播绝杀' : '预览绝杀' }}
       </button>
-      <button :disabled="!undoEnabled" @click="undo(session)">悔棋</button>
+      <button :disabled="!undoEnabled" @click="handleUndo">悔棋</button>
       <button :disabled="playing" @click="reset">重新开始</button>
     </div>
   </main>

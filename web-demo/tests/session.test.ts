@@ -28,7 +28,7 @@ test('连续换选只保留最后一枚，再点原处取消，始终没有走�
     strictEqual(s.selected, 64)
   }
   strictEqual(choose(s, 64), 'cancelled')
-  undo(s)
+  strictEqual(undo(s), false)
   deepStrictEqual(s, createSession())
 })
 
@@ -47,7 +47,7 @@ test('黑方能选中 0 号点，换选和吃子后能逐步恢复被吃身份�
   deepStrictEqual(current(s).last, { from: 0, to: 67 })
   strictEqual(current(s).turn, 'red')
   choose(s, 70)
-  undo(s)
+  strictEqual(undo(s), true)
   strictEqual(s.selected, null)
   deepStrictEqual(current(s), before)
   undo(s)
@@ -61,7 +61,7 @@ test('吃将或吃帅锁盘，悔棋和继续走子都无效，重开得到独�
     strictEqual(current(s).winner, sequence.length === 2 ? 'red' : 'black')
     const final = structuredClone(s)
     strictEqual(canUndo(s), false)
-    undo(s)
+    strictEqual(undo(s), false)
     strictEqual(choose(s, 0), 'ignored')
     deepStrictEqual(s, final)
     const fresh = createSession()
