@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import BoardGrid from './BoardGrid.vue'
+import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { labels, type Game, type Piece } from '../game'
 
@@ -14,18 +15,7 @@ const cells = computed(() => {
   for (const piece of props.game.pieces) points[piece.at] = piece
   return points
 })
-// 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
-// 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
-const glyphColumn: Record<Piece['kind'], number> = {
-  rook: 0, horse: 1, elephant: 2, advisor: 3, general: 4, cannon: 5, pawn: 6,
-}
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
-
-// 位移百分比按单个格子的宽高计算，棋子因此能随棋盘一起缩放。
-function pieceTransform(at: number) {
-  const { row, column } = coordinates(at)
-  return `translate(${column * 100}%, ${row * 100}%)`
-}
 
 // 程序行列从 0 开始，给屏幕阅读器的描述从 1 开始。
 function describe(at: number, piece?: Piece) {
@@ -45,11 +35,9 @@ function describe(at: number, piece?: Piece) {
       <button v-for="(piece, at) in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || !!game.winner"
         :class="{ origin: game.last?.from === at }" @click="$emit('choose', at)" />
-      <div v-for="piece in game.pieces" :key="'piece'+piece.id" aria-hidden="true"
-        class="token" :class="[piece.side, { selected: selected===piece.at, recent: game.last?.to===piece.at }]"
-        :style="{ transform: pieceTransform(piece.at) }">
-        <span class="disc" :style="{ backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
-      </div>
+      <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
+      <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece"
+        :selected="selected === piece.at" :recent="game.last?.to === piece.at" />
     </div>
   </div>
 </template>
@@ -94,43 +82,4 @@ function describe(at: number, piece?: Piece) {
   background:radial-gradient(circle,#fff 0 32%, #fff7 40%, transparent 65%);
   box-shadow:0 0 5px #394d44,0 0 10px #fff;
 }
-.token {
-  position:absolute; left:0; top:0; width:calc(100% / var(--columns)); height:calc(100% / var(--rows)); pointer-events:none;
-  display:grid; place-items:center; transition:transform .21s ease-out;
-}
-.disc {
-  width:88%; aspect-ratio:1;
-  background:url('/pieces.png') 0 0 / 700% 200% no-repeat;
-  filter:drop-shadow(.15cqw .6cqw .34cqw #27160580);
-  transition:transform .15s ease-in, filter .15s ease-in;
-}
-@media (max-resolution:1.5dppx) {
-  .disc { background-image:url('/pieces-small.png') }
-}
-.red .disc { background-position-y:100% }
-/* 棋子平移时先保持悬空，最后一段再着盘。 */
-.recent:not(.selected) .disc { transition-delay:.08s }
-/* 上一步留下静态珠白光环，当前选择抬起并显示四角。 */
-.recent { z-index:1 }
-.recent::before {
-  content:''; position:absolute; inset:-4%; border:max(2px,.53cqw) solid white; border-radius:50%;
-  box-shadow:0 0 .38cqw #344033,0 0 1.2cqw .26cqw white,inset 0 0 1cqw white;
-}
-.selected { z-index:2 }
-.selected .disc { transform:translateY(-21%) scale(1.035); filter:drop-shadow(.25cqw 2.15cqw .62cqw #192017a8); transition-timing-function:ease-out }
-.selected::before {
-  content:''; position:absolute; inset:4%; border-radius:50%; background:#04ad7f66;
-  box-shadow:0 .12cqw .95cqw .19cqw #08a17c66;
-}
-.selected::after {
-  content:''; position:absolute; inset:-3% -2% 0; border-radius:12%;
-  --line:linear-gradient(#006b54 0 0);
-  background:
-    var(--line) left top, var(--line) right top, var(--line) left bottom, var(--line) right bottom,
-    var(--line) left top, var(--line) right top, var(--line) left bottom, var(--line) right bottom;
-  background-repeat:no-repeat;
-  background-size:27% 6%,27% 6%,27% 6%,27% 6%,6% 27%,6% 27%,6% 27%,6% 27%;
-  filter:drop-shadow(0 0 1px #fff);
-}
-@media (prefers-reduced-motion: reduce) { .token,.disc {transition:none} }
 </style>

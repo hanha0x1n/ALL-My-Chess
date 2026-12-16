@@ -1,5 +1,5 @@
 # 离线生成木质棋子的大图和缩略图。程序运行时直接读取图片。
-# 调整字形、纹理或排列顺序时，对照 ChessBoard.vue 中的贴图索引。
+# 调整字形、纹理或排列顺序时，对照 ChessPiece.vue 中的贴图索引。
 """Build the two rows of seven wood pieces. Requires Pillow, NumPy and Noto Serif SC."""
 from pathlib import Path
 

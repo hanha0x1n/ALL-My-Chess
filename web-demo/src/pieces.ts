@@ -1,5 +1,5 @@
 // 定义普通象棋的身份、阵营、种类和标准开局。每次开局生成一套新棋子。
-// 这里管“棋子是谁、最初在哪”，走子由 game.ts 处理，贴图由 ChessBoard.vue 选择。
+// 这里管“棋子是谁、最初在哪”，走子由 game.ts 处理，贴图由 ChessPiece.vue 选择。
 import { position, ROWS } from './coordinates.ts'
 
 export type Side = 'red' | 'black'

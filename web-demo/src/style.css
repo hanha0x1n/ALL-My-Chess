@@ -1,5 +1,5 @@
 /* 普通棋盘的公共样式，控制页面背景、标题、状态栏、操作按钮和结算弹窗。
-   棋盘木框与棋子样式在 ChessBoard.vue，底图线条在 BoardGrid.vue。 */
+   棋盘木框在 ChessBoard.vue，棋子在 ChessPiece.vue，底图线条在 BoardGrid.vue。 */
 :root {
   font: 16px/1.5 "Microsoft YaHei", "PingFang SC", sans-serif;
   color: #173a36;
