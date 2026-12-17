@@ -30,6 +30,7 @@ async function run() {
         }
       })
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
+      await page.getByRole('button',{name:'开始对局'}).click()
       const hit = locator => touch ? locator.tap() : locator.click()
       const at = n => hit(page.locator('[data-at="'+n+'"]'))
       const undo = page.getByRole('button',{name:'悔棋'})

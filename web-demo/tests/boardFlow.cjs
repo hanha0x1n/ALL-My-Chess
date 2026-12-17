@@ -1,4 +1,4 @@
-// v2.12.2 的浏览器回归。读取已构建的 dist 或从 APK 提取的网页目录。
+// v3 同机对局的棋盘回归。读取已构建的 dist 或从 APK 提取的网页目录。
 // 依赖本机 Edge 和 Playwright。运行方式见阅读指南和项目测试记录。
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -70,6 +70,7 @@ async function sequence(browser, url, touch) {
   page.on('pageerror',e => errors.push(e.message))
   page.setDefaultTimeout(7000)
   await page.goto(url)
+  await page.getByRole('button',{name:'开始对局'}).click()
   await page.locator('.token').first().waitFor()
   const hit = loc => touch ? loc.tap() : loc.click()
   const at = n => hit(page.locator('[data-at="'+n+'"]'))
@@ -168,6 +169,7 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await palette(),normal)
   assert.deepEqual(await check(1,32,1,black),saved)
   await hit(button('重来'))
+  await hit(button('确认'))
   // 计算中翻转，旧结果不能覆盖当前视角。
   await hit(button('支招'))
   await hit(button('翻转'))
@@ -322,9 +324,10 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(3,31,null,black),checked)
   assert.match(await page.locator('.info').innerText(),/应将/)
   await hit(button('重来'))
+  await hit(button('确认'))
   // 两轮同形直接和棋。退出回放不能解除终局。
   for (let i=0;i<2;i++) for (const n of [64,67,19,22,67,64,22,19]) await at(n)
-  assert.equal(await page.locator('dialog h2').innerText(),'和棋')
+  assert.equal(await page.locator('dialog[open] h2').innerText(),'和棋')
   await hit(button('返回棋盘'))
   await hit(button('本局回放'))
   await hit(button('退出回放'))
@@ -363,7 +366,7 @@ async function sequence(browser, url, touch) {
   for (const [line,side] of [[[64,67,27,36,67,31,35,44,70,52,29,38,52,49],'红方获胜'],[[54,45,19,22,62,53,22,58,56,47,25,43,60,51,43,40],'黑方获胜']]) {
     for (const n of line) await at(n)
     await hit(page.locator('.finale'))
-    assert.equal(await page.locator('dialog h2').innerText(),side)
+    assert.equal(await page.locator('dialog[open] h2').innerText(),side)
     await hit(button('返回棋盘'))
     await check(line.length/2,31,null,side)
     assert(await button('悔棋').isDisabled())
@@ -400,6 +403,7 @@ async function run() {
     const errors = []
     page.on('pageerror',e => errors.push(e.message))
     await page.goto(url)
+    await page.getByRole('button',{name:'开始对局'}).click()
     await page.locator('.token').first().waitFor()
     await page.evaluate(() => document.fonts.ready)
     for (const [width,height] of sizes) {

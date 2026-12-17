@@ -1,0 +1,75 @@
+// 用固定时间戳验证同机双钟、悔棋与重入。测试无需等待手机真实超时。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, readSettings,
+  restore, resume, settings, snapshot, takeBack } from '../src/localMatch.ts'
+import { choose, createSession, current, sandbox, undo } from '../src/session.ts'
+
+test('三档开局独立，每方独享局时，步时向上取整',()=>{
+  for(const [i,bank,limit] of [[0,900000,60000],[1,300000,30000],[2,60000,10000]] as const) {
+    const c=newClock(i,true,100)
+    const t=clocks(c,'red',101)
+    assert.equal(t.red,bank-1)
+    assert.equal(t.black,bank)
+    assert.equal(t.step,limit-1)
+    assert.equal(formatTime(t.step),formatTime(limit))
+    assert.equal(clocks(c,'red',99).red,bank)
+    assert.equal(clocks(c,'red',100+limit).expired,'step-time')
+  }
+})
+test('只有落子切换时钟，悔棋不会给走子方补回已经用掉的时间',()=>{
+  const c=newClock(2,false,0)
+  completeTurn(c,4000)
+  assert.deepEqual(clocks(c,'black',6500),{red:56000,black:57500,step:7500,remaining:7500,expired:undefined})
+  takeBack(c,6500)
+  assert.equal(clocks(c,'red',7500).step,5000)
+  assert.equal(clocks(c,'red',12500).expired,'step-time')
+})
+test('后台一次跨过步时和局时，按最早截止时间结算',()=>{
+  const c=newClock(2,false,0)
+  for(let i=1;i<=12;i++) completeTurn(c,i*9000)
+  assert.equal(clocks(c,'red',113999).remaining,1)
+  assert.equal(clocks(c,'red',114000).expired,'game-time')
+  assert.equal(clocks(c,'red',900000).expired,'game-time')
+})
+test('暂停重复触发不扣时，继续后从剩余时间起算',()=>{
+  const c=newClock(1,false,100)
+  pause(c,1100); pause(c,9000)
+  assert.equal(clocks(c,'red',200000).step,29000)
+  resume(c,200000); resume(c,201000)
+  assert.equal(clocks(c,'red',203000).step,26000)
+})
+test('沙盘在下方剩五秒时返回，另一侧仅超时才强退',()=>{
+  assert(!mustReturn('red','red',5001))
+  assert(mustReturn('black','black',5000))
+  assert(!mustReturn('red','black',1))
+  assert(mustReturn('red','black',0))
+})
+test('保存吃子后重建棋谱、身份、时间、朝向和悔棋历史',()=>{
+  const session=createSession(),c=newClock(0,true,0)
+  for (const n of [64,67,25,88]) choose(session,n)
+  completeTurn(c,345); completeTurn(c,1298); pause(c,3000)
+  const raw=snapshot(session,c,true)
+  const copy=restore(raw)
+  assert.deepEqual(copy.session,session)
+  assert.deepEqual(copy.clock,c)
+  assert(copy.flipped)
+  assert(undo(copy.session))
+  assert.equal(current(copy.session).pieces.length,32)
+  assert.equal(current(session).pieces.length,31)
+  assert.throws(()=>snapshot(sandbox(current(session)),c,false))
+  assert.throws(()=>snapshot(copy.session,c,false))
+})
+test('拒绝非法棋谱、缺失时间、负数、越界参数和已超时的历史着法',()=>{
+  const data={version:1,flipped:false,clock:{...newClock(2,false,10),spent:[123]},steps:[{from:64,to:67}]}
+  assert.equal(restore(JSON.stringify(data)).session.history.length,2)
+  for (const change of [{version:2},{flipped:2},{steps:[{from:64,to:47}]},{steps:[{from:64,to:90}]},
+    ...[{spent:[]},{spent:[-1]},{spent:[10000]},{preset:4},{since:-2},{elapsed:'1'}].map(o=>({clock:{...data.clock,...o}}))])
+    assert.throws(()=>restore(JSON.stringify({...data,...change})))
+  assert.throws(()=>restore('{'))
+})
+test('设置逐项校验，关闭提示不会修改默认配置',()=>{
+  assert.deepEqual(readSettings('{'),settings)
+  assert.deepEqual(readSettings('{"legal":false,"lights":1}'),{...settings,legal:false})
+  assert.equal(settings.legal,true)
+})
