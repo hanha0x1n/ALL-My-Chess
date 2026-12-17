@@ -5,6 +5,7 @@ import { extname } from 'node:path'
 import { createRoom } from './room.ts'
 
 const types:Record<string,string>={
+  '.wasm':'application/wasm','.nnue':'application/octet-stream','.txt':'text/plain','.md':'text/plain',
   '.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css',
   '.svg':'image/svg+xml','.jpg':'image/jpeg','.png':'image/png','.wav':'audio/wav',
   '.mp3':'audio/mpeg','.mp4':'video/mp4','.woff2':'font/woff2','.webp':'image/webp',
@@ -17,6 +18,8 @@ const server=createServer((req,res)=>room.handle(req,res,async()=>{
   if (req.method==='GET' && mime && /^[a-zA-Z0-9_./-]+$/.test(name) && !name.includes('..') && !name.startsWith('/')) {
     try {
       const content=await readFile(new URL('../dist/'+name,import.meta.url))
+      res.setHeader('Cross-Origin-Opener-Policy','same-origin')
+      res.setHeader('Cross-Origin-Embedder-Policy','require-corp')
       res.setHeader('X-Content-Type-Options','nosniff')
       res.writeHead(200,{'Content-Type':mime,'Cache-Control':'no-cache'}).end(content)
       return

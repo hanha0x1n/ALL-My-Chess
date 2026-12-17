@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"tests/*.test.ts\"",
+    "predev": "node tools/engine.mjs",
+    "prebuild": "node tools/engine.mjs",
     "dev": "vite",
     "rooms": "node server/serve.ts",
     "rooms:lan": "node server/serve.ts --lan",

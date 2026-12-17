@@ -3,6 +3,9 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
 import FriendLobby from './components/FriendLobby.vue'
+import { fromFen, levels, type Options } from './positionCode'
+import { think, releaseEngine } from './engine'
+import { move } from './game'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -28,7 +31,8 @@ const steps = computed(() => session.value.history.length - 1)
 const overlay = ref<HTMLDialogElement>()
 const playing = ref(false)
 const flipped = ref(false)
-const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
+// 翻转只改视角。人机模式的玩家席位始终由开局选择决定。
+const mine = computed<Side>(() => (computer.value ? clock.value.startBlack : flipped.value) ? 'black' : 'red')
 const toast = ref('')
 let toastTimer: number
 const frames = shallowRef<Game[]>([])
@@ -46,10 +50,18 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
+const roomFen=ref<string>()
+function invite(fen?:string){ roomFen.value=fen;friends.value=true }
 const active = ref(false)
 const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
 const real = computed(()=>current(live.value))
+const computer=computed(()=>clock.value.difficulty!==undefined)
+const botTurn=computed(()=>computer.value && !real.value.end && real.value.turn!==mine.value)
+const canTakeBack=computed(()=>canUndo(session.value) && (trial.value || !computer.value ||
+  live.value.history.some((g,i)=>i<live.value.history.length-1 && g.turn===mine.value)))
+const botName=ref('皮卡鱼')
+const foreground=ref(!document.hidden)
 const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
 const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.sandbox)
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
@@ -107,7 +119,7 @@ let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
 function remember(data:ReturnType<typeof restore>) {
   previous = data
-  summary.value = (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
+  summary.value = (data.clock.difficulty!==undefined?'人机 · ':'') + (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
     labels[current(data.session).turn] + '行棋'
 }
 const dialogs = {
@@ -145,6 +157,7 @@ function enter(data: ReturnType<typeof restore>) {
   clearBoardUI()
   previous = undefined
   summary.value = ''
+  botName.value='皮卡鱼'
   live.value = data.session
   clock.value = data.clock
   flipped.value = data.flipped
@@ -153,15 +166,17 @@ function enter(data: ReturnType<typeof restore>) {
   active.value = true
   if (tick()) save()
 }
-let pending: [number,boolean] = [0,false]
-function start(preset:number, black:boolean) {
-  pending = [preset,black]
+let pending: [number,boolean,Options] = [0,false,{}]
+function start(preset:number, black:boolean,mode:Options={}) {
+  pending = [preset,black,mode]
   if (previous) show('discard')
-  else fresh(preset,black)
+  else fresh(...pending)
 }
-function fresh(preset:number, black:boolean) {
+function fresh(preset:number, black:boolean,mode:Options={fen:clock.value.fen,difficulty:clock.value.difficulty}) {
   warning.value = ''
-  enter({session:createSession(),clock:newClock(preset,black,Date.now()),flipped:black})
+  const data=createSession()
+  if(mode.fen) data.history=[fromFen(mode.fen)]
+  enter({session:data,clock:{...newClock(preset,black,Date.now()),...mode},flipped:black})
 }
 function continueLast() { if (previous) enter(previous) }
 function home() {
@@ -173,6 +188,7 @@ function home() {
   }
   clearBoardUI()
   active.value = false
+  releaseEngine()
 }
 // 暂停、求和和认输都指向正式对局。确认框保持走表，只有明确暂停才停表。
 function pauseMatch() {
@@ -194,7 +210,7 @@ function decide(reason:'agreement'|'resign'|'step-time'|'game-time') {
   live.value.selected = null
   pause(clock.value,now.value)
   live.value.history[live.value.history.length-1] = {
-    ...g, end:reason, winner:reason==='agreement' ? undefined : opposite(g.turn)
+    ...g, end:reason, winner:reason==='agreement' ? undefined : opposite(reason==='resign' && computer.value ? mine.value : g.turn)
   }
   save()
   nextTick(finish)
@@ -207,7 +223,7 @@ function confirm() {
   if (action==='resign') decide('resign')
   if (action==='draw') decide('agreement')
   if (action==='restart' || action==='swap')
-    fresh(clock.value.preset,action==='swap' ? !flipped.value : flipped.value)
+    fresh(clock.value.preset,action==='swap' ? mine.value==='red' : mine.value==='black')
 }
 function requestReset() {
   if (trial.value) {
@@ -216,7 +232,7 @@ function requestReset() {
     cancelPendingPlaces()
     silence()
     trial.value = sandbox(trial.value.history[0]!)
-  } else if (real.value.end) fresh(clock.value.preset,flipped.value)
+  } else if (real.value.end) fresh(clock.value.preset,mine.value==='black')
   else show('restart')
 }
 
@@ -261,6 +277,7 @@ function nativeBack(event:Event) {
   if (back()!==false) event.preventDefault()
 }
 function reconcile() {
+  foreground.value=!document.hidden
   if (active.value) { tick(); save() }
   if (document.hidden) stopVoice()
   musicState()
@@ -302,6 +319,8 @@ const failed = ref(false)
 let worker: Worker | undefined
 let timeout: number | undefined
 function cancel() {
+  suggestion?.abort()
+  suggestion=undefined
   window.clearTimeout(timeout)
   worker?.terminate()
   worker = undefined
@@ -310,7 +329,35 @@ function cancel() {
   clearTimeout(toastTimer)
   toast.value = ''
 }
-onUnmounted(cancel)
+// 棋局对象、暂停、菜单、前后台变化都会取消上一次请求。沙盘不暂停实战。
+let suggestion:AbortController|undefined
+onUnmounted(()=>{cancel();releaseEngine()})
+// 普通菜单保持走表，电脑也应继续思考。正式暂停或切到后台才取消请求。
+watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
+  ? real.value : undefined,async (position,_,cleanup)=>{
+  if(!position) return
+  const controller=new AbortController()
+  cleanup(()=>controller.abort())
+  const signal=controller.signal
+  try{
+    const answer=await think(position,clock.value.difficulty!,signal)
+    if(signal.aborted || real.value!==position || !botTurn.value || !tick()) return
+    const next=move(position,answer.step.from,answer.step.to)
+    if(!next) return
+    botName.value=answer.source
+    live.value.history.push(next)
+    completeTurn(clock.value,now.value)
+    save()
+    if(next.end){trial.value=undefined;show()}
+    if(!trial.value){
+      playLanding()
+      announce(live.value.history,live.value.history.length-1)
+      if(next.end==='checkmate') playing.value=true
+      else if(next.end) nextTick(finish)
+    }
+    tick()
+  }catch(e){if(!signal.aborted) tell('引擎未返回着法，请暂停后重试')}
+})
 function requestAdvice() {
   if (!beforeAction() || reviewing.value || playing.value || !canSuggest(game.value,mine.value)) return
   const stop = advice.value || thinking.value
@@ -318,6 +365,15 @@ function requestAdvice() {
   if (stop) return
   const position = game.value
   const fail = () => { cancel(); failed.value = true }
+  if(computer.value && !trial.value){
+    const task=suggestion=new AbortController()
+    void think(position,2,task.signal).then(({step})=>{
+      if(suggestion!==task||game.value!==position) return
+      cancel()
+      advice.value=step
+    }).catch(()=>{if(suggestion===task) fail()})
+    return
+  }
   try {
     const task = new Worker(new URL('./advice.worker.ts',import.meta.url),{type:'module'})
     worker = task
@@ -357,7 +413,7 @@ function review() {
   cancel()
   silence()
   cursor.value = 0
-  const list = replay(stepsOf(live.value.history))
+  const list = replay(stepsOf(live.value.history),clock.value.fen?fromFen(clock.value.fen):undefined)
   // 超时、认输或协议和棋不会增加着法，最后一帧仍须锁定。
   if (!list.at(-1)!.end) list[list.length-1] = real.value
   frames.value = list
@@ -407,6 +463,7 @@ const hint = computed(() => {
     return '目前只支持查看本次对局'
   }
   if (g.end) return endings[g.end] + ' · ' + (trial.value ? '模拟结束，可悔棋' : '本局已结束')
+  if (!trial.value && botTurn.value) return botName.value+' · '+levels[clock.value.difficulty!]+' · 思考中…'
   if (g.mustVary === g.turn && !advice.value) return g.checked ? '长将请变招 · 请应将且不要反将' : '长将请变招'
   if (advice.value) return '建议走 ' + notation(g,advice.value) + ' · 点棋子继续'
   if (thinking.value) return '正在计算推荐走法…'
@@ -415,10 +472,12 @@ const hint = computed(() => {
   if (session.value.needsSelection) return '请先选择' + labels[g.turn] + '棋子。'
   const piece = g.pieces.find(p => p.at === selected.value)
   if (piece) return '已选「' + piece.name + '」 · ' + (targets.value?.size ? targets.value.size + ' 个合法落点' : '无合法落点')
+  if (!trial.value && computer.value) return botName.value+' · '+levels[clock.value.difficulty!]+' · 轮到你'
   return (trial.value ? '' : '我执' + (flipped.value ? '黑' : '红') + ' · ') + '请点选' + labels[g.turn] + '棋子'
 })
 
 function handlePoint(at: number) {
+  if (!trial.value && botTurn.value) return
   if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
   message.value = ''
@@ -446,10 +505,12 @@ function handlePoint(at: number) {
 function handleUndo() {
   if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
-  if (!undo(session.value)) return
+  if (!canTakeBack.value || !undo(session.value)) return
   silence()
   if (!trial.value) {
     takeBack(clock.value,now.value)
+    if(computer.value && real.value.turn!==mine.value && undo(live.value))
+      takeBack(clock.value,now.value)
     save()
   }
   if (prefs.value.sound) playPiece('undo')
@@ -465,8 +526,8 @@ function returnToBoard() {
 </script>
 
 <template>
-  <FriendLobby v-if="friends" :prefs="prefs" @back="friends=false" />
-  <HomeScreen v-else-if="!active" @friends="friends=true" :summary="summary" :warning="warning"
+  <FriendLobby v-if="friends" :initial-fen="roomFen" :prefs="prefs" @back="friends=false" />
+  <HomeScreen v-else-if="!active" @friends="invite" :summary="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
@@ -475,7 +536,7 @@ function returnToBoard() {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
         </button>
         <span v-else class="stamp">{{trial?'演':'弈'}}</span>
-        <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : '中国象棋' }}</h1>
+        <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : computer ? '人机对战' : '中国象棋' }}</h1>
         <button v-if="!trial && !real.end" class="pause" @click="pauseMatch">暂停</button>
         <button v-else-if="!trial && !reviewing" class="pause" @click="home">首页</button>
         <small v-else>{{ inReplay ? '本局' : '实战' }}</small>
@@ -488,7 +549,7 @@ function returnToBoard() {
     </header>
     <div v-if="reviewing" class="status replay-status" aria-live="polite">
       <strong v-if="played" :class="played.side">第 {{ cursor }} 手 · {{ played.text }}</strong>
-      <strong v-else class="red">开局 · 红方先行</strong>
+      <strong v-else :class="shown.turn">开局 · {{labels[shown.turn]}}先行</strong>
       <span>共 {{ steps }} 手</span>
     </div>
     <div v-else class="status" aria-live="polite">
@@ -501,7 +562,7 @@ function returnToBoard() {
       <div class="stage">
         <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? undefined : targets"
           :show-lights="prefs.lights" :show-recent="prefs.recent"
-          :flipped="flipped" :advice="advice" :playing="playing || reviewing" @choose="handlePoint">
+          :flipped="flipped" :perspective="mine" :advice="advice" :playing="playing || reviewing || (!trial && botTurn)" @choose="handlePoint">
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
@@ -528,7 +589,7 @@ function returnToBoard() {
       <button @click="exitReplay">退出回放</button>
     </div>
     <BoardActions v-else :allow-trial="allowTrial" :trial="!!trial" :locked="playing" :ended="!!game.end"
-      :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"
+      :undoable="!!canTakeBack" :can-advise="canSuggest(game,mine)"
       :suggesting="thinking || !!advice" :flipped="flipped"
       @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="requestReset" />
   </main>
@@ -590,10 +651,11 @@ function returnToBoard() {
         </div>
       </template>
       <template v-else>
-        <p v-if="panel==='resign'">{{labels[real.turn]}}认输，{{labels[opposite(real.turn)]}}获胜。确认结束本局？</p>
-        <p v-if="panel==='draw'">{{labels[real.turn]}}提议和棋，请{{labels[opposite(real.turn)]}}确认。</p>
+        <p v-if="panel==='resign'">{{labels[computer ? mine : real.turn]}}认输，{{labels[opposite(computer ? mine : real.turn)]}}获胜。确认结束本局？</p>
+        <p v-if="panel==='draw' && computer">确认以和棋结束本局？</p>
+        <p v-else-if="panel==='draw'">{{labels[real.turn]}}提议和棋，请{{labels[opposite(real.turn)]}}确认。</p>
         <p v-if="panel==='leave'">保存当前局面并暂停计时，下次可继续对局。</p>
-        <p v-if="panel==='swap'">下一局下方执{{flipped?'红':'黑'}}，仍由红方先行。当前对局将被替换。</p>
+        <p v-if="panel==='swap'">下一局下方执{{mine==='black'?'红':'黑'}}，由{{labels[live.history[0]!.turn]}}先行。当前对局将被替换。</p>
         <p v-if="panel==='restart'">保留视角和时限，清空棋谱，双方重新计时。</p>
         <p v-if="panel==='discard'">新局会替换已保存的上一局，原棋谱将无法恢复。</p>
         <div class="results">

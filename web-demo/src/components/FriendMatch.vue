@@ -1,6 +1,7 @@
 <!-- 好友对局。实战只发指令，沙盘与回放在本机独立运行，计时以服务端为准。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { fromFen } from '../positionCode'
 import ChessBoard from './ChessBoard.vue'
 import MateScene from './MateScene.vue'
 import { labels, endings, type Game } from '../game'
@@ -127,7 +128,7 @@ watch(()=>props.room,(r,old)=>{
   const reset=r.round!==old?.round
   if (reset) { leaveReplay();panel.value=undefined;feedback.value=undefined }
   if (reset || old.rev!==r.rev) {
-    const opening=replay(r.opening).at(-1)!
+    const opening=r.fen?fromFen(r.fen):replay(r.opening).at(-1)!
     const history=replay(r.steps,opening)
     if (r.game.end) Object.assign(history.at(-1)!,{end:r.game.end,winner:r.game.winner})
     frames.value=history

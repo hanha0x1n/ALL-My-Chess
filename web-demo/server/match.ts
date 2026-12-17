@@ -6,6 +6,7 @@ import { opposite, type Step } from '../src/rules/movement.ts'
 import { clocks, completeTurn, newClock, pause, presets, resume, takeBack } from '../src/localMatch.ts'
 import { replay, stepsOf } from '../src/record.ts'
 import { isPosition } from '../src/coordinates.ts'
+import { fromFen } from '../src/positionCode.ts'
 import { requests, type Action, type RoomView } from '../src/roomProtocol.ts'
 
 export class RoomError extends Error {}
@@ -40,6 +41,7 @@ export class Room {
   pending:RoomView['pending']
   note=''
   clock=newClock(0,false,0)
+  fen?:string
   opening:Step[]=[]
   match:Session=createSession()
   messages:RoomView['messages']=[]
@@ -104,7 +106,7 @@ export class Room {
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
       phase:this.phase, pending:this.pending, note:this.note, clock:this.clock,
-      opening:this.opening, steps:stepsOf(this.match.history), game, messages:this.messages }
+      fen:this.fen, opening:this.opening, steps:stepsOf(this.match.history), game, messages:this.messages }
   }
   // 每次指令带唯一编号和发出时看到的版本。网络重试返回现状，旧局上的操作拒绝执行。
   act(guest:Guest,id:string,rev:number,a:Action,now:number) {
@@ -149,9 +151,11 @@ export class Room {
         requireThat(isPosition(step?.from) && isPosition(step?.to),'棋谱点位无效')
         return {from:step.from,to:step.to}
       })
+      requireThat(a.fen===undefined || (typeof a.fen==='string' && a.fen.length<=150 && !opening.length),'局面码和起始棋谱请二选一')
       let last
-      try { last=replay(opening).at(-1)! } catch { throw new RoomError('起始棋谱有非法走法') }
+      try { last=a.fen!==undefined ? fromFen(a.fen) : replay(opening).at(-1)! } catch { throw new RoomError('起始棋谱有非法走法') }
       requireThat(!last.end,'起始局面已经结束')
+      this.fen=a.fen
       this.opening=opening
       this.clock.preset=a.preset
       this.reset()
@@ -231,7 +235,8 @@ export class Room {
   reset() {
     this.clock=newClock(this.clock.preset,false,0)
     this.clock.since=null
-    this.match={...createSession(),history:[replay(this.opening).at(-1)!]}
+    this.clock.fen=this.fen
+    this.match={...createSession(),history:[this.fen?fromFen(this.fen):replay(this.opening).at(-1)!]}
     for (const player of Object.values(this.players)) player.ready=false
     this.pending=undefined
   }

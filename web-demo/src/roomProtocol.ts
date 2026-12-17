@@ -7,7 +7,7 @@ export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] a
 export type Proposal = 'undo' | 'draw' | 'pause'
 export const requests = { undo:'悔棋', draw:'和棋', pause:'暂停' }
 export type Action =
-  | { type:'configure'; preset:number; opening:Step[] }
+  | { type:'configure'; preset:number; opening:Step[]; fen?:string }
   | { type:'ready' | 'leave' | 'resume' | 'resign' | 'rematch' }
   | { type:'move'; from:number; to:number }
   | { type:'ask'; kind:Proposal }
@@ -27,6 +27,7 @@ export interface RoomView {
   pending?:{ side:Side; kind:Proposal }
   note:string
   clock:Clock
+  fen?:string
   opening:Step[]
   steps:Step[]
   game:Game

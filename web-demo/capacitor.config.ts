@@ -5,7 +5,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 const config: CapacitorConfig = {
   appId: 'com.allmychess.demo',
   appName: '象棋演示',
-  webDir: 'dist',
+  webDir: process.env.CHESS_WEB_DIR || 'dist',
 }
 
 export default config

@@ -1,5 +1,6 @@
 // 同机双人对局的时间和本地存档。时间统一用毫秒，显示刷新不参与扣时。
 // 只保存已验证的走法和用时，恢复时用规则模块重走，绝不直接加载外部棋盘。
+import { fromFen, levels, type Options } from './positionCode.ts'
 import { isPosition } from './coordinates.ts'
 import { replay, stepsOf } from './record.ts'
 import { current, type Session } from './session.ts'
@@ -34,7 +35,7 @@ export function readSettings(raw: string | null): Settings {
   return result
 }
 
-export interface Clock {
+export interface Clock extends Options {
   legacy?: true
   // 第二版存档的闪电棋首手仍按 30 秒校验。
   previousOpening?: true
@@ -79,10 +80,12 @@ function stepLimit(c:Clock, index:number) {
   if (index !== 0 || c.legacy) return timing(c).seconds * 1000
   return (c.previousOpening ? 30 : presets[c.preset]!.opening) * 1000
 }
+// 先手方可能为黑方。棋盘朝向仅决定显示，与计时归属无关。
+const firstBlack=(c:Clock)=>c.fen?.trim().split(/\s+/)[1]==='b'
 export function clocks(c: Clock, turn: Side, now: number) {
   const rule = timing(c)
   const left = { red:rule.minutes*60000, black:rule.minutes*60000 }
-  c.spent.forEach((ms,i) => { left[i%2 ? 'black' : 'red'] -= ms })
+  c.spent.forEach((ms,i) => { left[(i+Number(firstBlack(c)))%2 ? 'black' : 'red'] -= ms })
   const limit = stepLimit(c,c.spent.length)
   const used = timeUsed(c,now)
   const step = Math.max(0,limit-used)
@@ -119,6 +122,9 @@ export function restore(raw: string) {
   else delete c.legacy
   if (data.version === 2 && presets[c.preset]!.opening !== 30) c.previousOpening = true
   else delete c.previousOpening
+  if (c.difficulty!==undefined && (!Number.isInteger(c.difficulty)||!levels[c.difficulty]))
+    throw Error('棋力参数无效')
+  const initial=c.fen===undefined?undefined:fromFen(c.fen)
   const rule = timing(c)
   const used = [0,0]
   for (const [i,step] of steps.entries()) {
@@ -127,7 +133,7 @@ export function restore(raw: string) {
     if (!isPosition(step?.from) || !isPosition(step?.to) || !natural(cost) ||
         cost >= stepLimit(c,i) || used[i%2]! >= rule.minutes*60000) throw new Error('走子或计时记录错误')
   }
-  const session: Session = { history:replay(steps), selected:null, needsSelection:false }
+  const session: Session = { history:replay(steps,initial), selected:null, needsSelection:false }
   if (current(session).end) throw new Error('终局不能续下')
   return { session, clock:c, flipped:data.flipped as boolean }
 }

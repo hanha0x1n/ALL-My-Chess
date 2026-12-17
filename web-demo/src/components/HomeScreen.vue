@@ -1,15 +1,23 @@
 <!-- 同机对局与好友联机入口。选择时限与下方阵营，续局和新开局分开处理。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
+import PositionEditor from './PositionEditor.vue'
+import { levels, type Options } from '../positionCode'
 import { presets } from '../localMatch'
 defineProps<{ summary:string; warning:string }>()
-const emit = defineEmits<{ start:[preset:number,black:boolean]; resume:[]; settings:[]; friends:[] }>()
+const emit = defineEmits<{ start:[preset:number,black:boolean,mode:Options]; resume:[]; settings:[]; friends:[fen?:string] }>()
 const mode = ref(0)
 const black = ref(false)
+const computer=ref(false)
+const editing=ref(false)
+const level=ref(1)
+const fen=ref<string>()
+function useBoard(text:string){fen.value=text;editing.value=false}
 </script>
 
 <template>
-  <div class="home">
+  <PositionEditor v-if="editing" :initial="fen" @apply="useBoard" @close="editing=false"/>
+  <div v-else class="home">
     <div class="scene">
       <svg class="sky" viewBox="0 0 500 200" aria-hidden="true">
         <circle fill="#bd442a" opacity=".83" cx="86" cy="85" r="66"/>
@@ -21,11 +29,21 @@ const black = ref(false)
       </div>
     </div>
     <div class="paper">
-      <div class="caption"><h2>本地对局</h2>
-        <button class="friend" @click="emit('friends')">好友联机</button>
+      <div class="caption"><h2>{{computer?'人机对战':'本地对局'}}</h2>
         <button class="gear" @click="emit('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m5 0h8M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="10.5" cy="6" r="2.4"/><circle cx="16.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>设置</button>
       </div>
-      <p class="sub">双人同机 · 红方先行</p>
+      <div class="modes" aria-label="对局模式">
+        <button :aria-pressed="!computer" @click="computer=false">双人同机</button>
+        <button :aria-pressed="computer" @click="computer=true">人机对战</button>
+        <button @click="emit('friends',fen)">好友联机</button>
+      </div>
+      <div class="custom"><span>{{fen?'自定义':'标准开局'}} · {{fen?.includes(' b ')?'黑':'红'}}方先行</span>
+        <button v-if="fen" @click="fen=undefined">恢复标准</button>
+        <button @click="editing=true">{{fen?'编辑棋局':'自定义棋局'}}</button>
+      </div>
+      <fieldset v-if="computer" class="difficulty"><legend>皮卡鱼 · 本地计算</legend>
+        <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
+      </fieldset>
       <div v-if="summary" class="resume">
         <span>{{ summary }}</span>
         <button @click="emit('resume')">继续上一局</button>
@@ -44,9 +62,9 @@ const black = ref(false)
         </div>
       </fieldset>
       <p v-if="warning" role="alert">{{warning}}</p>
-      <button class="primary begin" @click="emit('start',mode,black)">{{summary ? '另开新局' : '开始对局'}}</button>
+      <button class="primary begin" @click="emit('start',mode,black,{fen,difficulty:computer?level:undefined})">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v5.15.1</small>
+    <small>v6.11</small>
   </div>
 </template>
 
@@ -66,8 +84,14 @@ h1 {position:absolute;top:22%;left:3%;font:900 20cqw/1.2 var(--brush);letter-spa
 .paper {background:linear-gradient(120deg,#fffdf3ef,#fff7e6ee),url('/mountains.jpg') top/cover;border-radius:16px;border:1px solid #bea77e;outline:1px solid #bc935477;outline-offset:-8px;padding:clamp(26px,3.5vw,46px);box-shadow:0 16px 42px #0c302b32}
 .caption,.choices,.resume,.sides {display:flex;align-items:center;justify-content:space-between;gap:10px}
 h2 {margin:0;font-size:clamp(26px,3vw,34px);letter-spacing:.09em}
-.friend {padding:8px 10px;border:1px solid #18645a66;background:#e2ecde;margin-left:auto}
-@media(max-width:380px){.friend{padding:7px 4px;font-size:14px} h2{font-size:22px}.caption{gap:5px}}
+.modes {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:12px}
+.modes button {font-size:clamp(13px,1.35vw,16px);padding:11px 2px}
+.modes [aria-pressed=true] {background:var(--ink);color:#fff9e7}
+.custom {display:flex;align-items:center;gap:5px;border-bottom:1px solid #ae93615c;margin-top:6px}
+.custom span {flex:1;font-size:13px;color:#52655c}
+.custom button {border:none;background:transparent;color:var(--verm);font-size:14px;padding:9px 2px}
+@media(max-height:780px){.paper fieldset{margin-top:11px}.paper .begin{margin-top:16px}.paper .choices button{padding-block:8px}}
+@media(max-width:380px){h2{font-size:22px}.caption{gap:5px}}
 .gear {border:0;background:none;padding:8px 0}
 .gear svg {stroke:currentColor;stroke-width:1.7;fill:none;width:19px;height:19px}
 .sub {font-size:14px;color:#57675d;border-bottom:1px solid #ae93615c;padding-bottom:18px;margin-top:4px;letter-spacing:.06em}
@@ -117,5 +141,31 @@ legend {padding:0;font-size:15px;font-weight:600;margin-bottom:10px}
  .choices strong {font-size:14px;margin:0}
  h2 {font-size:22px}
  .resume {margin-top:0}
+}
+@media (max-height:660px) {
+ .paper .modes {margin-top:4px}
+ .paper .modes button,.paper .custom button {padding-block:5px}
+ .paper .custom {margin-top:3px}
+ .paper .choices button {padding-block:5px}
+ .paper .begin,.paper fieldset {margin-top:8px}
+}
+@media (orientation:landscape) and (max-height:420px) {
+ .paper {padding:10px 16px}
+ .paper .gear,.paper .choices button,.paper .custom button {padding-block:3px}
+ .paper legend {margin-bottom:3px}
+ .paper .begin,.paper fieldset {margin-top:5px}
+ .paper .begin {padding-block:6px;font-size:16px}
+ .paper .caption h2 {font-size:19px}
+ .paper .choices button {gap:0}
+ .paper .choices strong {margin-bottom:0}
+ .paper .modes button {padding-block:4px}
+ .paper .sides button {padding-block:4px}
+ .paper .difficulty legend {display:none}
+}
+@media (orientation:portrait) and (max-height:610px) {
+ .scene {width:74%;aspect-ratio:2.7}
+ .paper .difficulty legend {display:none}
+ .paper legend {margin-bottom:4px}
+ .paper .gear {padding-block:4px}
 }
 </style>

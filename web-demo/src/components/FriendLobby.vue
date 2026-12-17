@@ -7,7 +7,7 @@ import { labels } from '../game'
 import { opposite } from '../rules/movement'
 import FriendMatch from './FriendMatch.vue'
 import ChessBoard from './ChessBoard.vue'
-defineProps<{prefs:Settings}>()
+const props=defineProps<{prefs:Settings;initialFen?:string}>()
 const emit=defineEmits<{back:[]}>()
 const {view,saved,address,error,busy,connected,service,skew,probe,enter,act,reconnect,forget}=useFriendRoom()
 const joining=ref(false)
@@ -26,6 +26,11 @@ watch(()=>view.value?.round,()=>{
   confirming.value=false
   password.value=''
 })
+async function seat(){
+  await enter(joining.value?'join':'create',code.value,password.value)
+  if(!joining.value && props.initialFen && view.value?.host)
+    await act({type:'configure',preset:0,opening:[],fen:props.initialFen})
+}
 function configure(){
   const lines=moves.value.trim()?moves.value.trim().split(/\s+/):[]
   if (!lines.every(x=>/^\d{1,2}-\d{1,2}$/.test(x))) { error.value='每手用起点-终点，手与手之间用空格'; return }
@@ -33,7 +38,7 @@ function configure(){
     const [from,to]=line.split('-').map(Number)
     return {from:from!,to:to!}
   })
-  void act({type:'configure',preset:preset.value,opening})
+  void act({type:'configure',preset:preset.value,opening,fen:opening.length?undefined:view.value?.fen})
 }
 function back(e:Event){
   if ((e instanceof KeyboardEvent && e.key!=='Escape') || (view.value && view.value.phase!=='waiting')) return
@@ -80,12 +85,13 @@ onUnmounted(()=>{
             <button @click="confirming=false">取消</button><button @click="forget(); confirming=false">确认清除</button>
           </div>
         </template>
-        <form v-else @submit.prevent="enter(joining?'join':'create',code,password)">
+        <form v-else @submit.prevent="seat">
           <div class="row">
             <button type="button" :aria-pressed="!joining" @click="joining=false">创建房间</button>
             <button type="button" :aria-pressed="joining" @click="joining=true">加入房间</button>
           </div>
           <label v-if="joining">房间号<input v-model.trim="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="四位数字"></label>
+          <p v-if="initialFen&&!joining" class="tip">建房将使用刚编辑的自定义棋局</p>
           <label>房间密码<input v-model="password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="四位数字，可用零开头"></label>
           <button :disabled="busy" class="primary wide">{{joining?'入座':'开一桌'}}</button>
         </form>
@@ -102,10 +108,11 @@ onUnmounted(()=>{
           </span>
         </div>
         <p class="muted">{{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</p>
-        <p class="muted">{{initial?'指定开局 · '+initial:'标准开局 · 红方先行'}}</p>
+        <p class="muted">{{view.fen?'自定义棋局 · '+labels[view.game.turn]+'先行':initial?'指定开局 · '+initial:'标准开局 · 红方先行'}}</p>
         <details v-if="view.host">
           <summary>房主设置</summary>
           <div class="row"><button v-for="(r,i) in presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{r.name}}</button></div>
+          <button v-if="view.fen" class="wide" @click="act({type:'configure',preset,opening:[]})">恢复标准开局</button>
           <label>起始棋谱 · 留空恢复标准开局<input v-model="moves" placeholder="64-67 1-20"></label>
           <p class="tip">从左上到右下编号 0～89，按完整回合填写，最多 80 手。</p>
           <button class="wide" :disabled="busy||!connected||!dirty" @click="configure">应用设置</button>

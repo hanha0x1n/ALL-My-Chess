@@ -11,7 +11,7 @@ import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
+const props = defineProps<{ perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
 const emit = defineEmits<{ choose: [at: number] }>()
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
@@ -26,7 +26,7 @@ function choosePoint(event: MouseEvent, at: number) {
 
 // 显示位置与实战编号做同一个 180 度变换，显示、点击和支招共用映射。
 const screen = (at: number) => orient(at,props.flipped)
-const lights = computed(() => props.showLights === false ? new Map() : threats(props.game,props.flipped ? 'black' : 'red'))
+const lights = computed(() => props.showLights === false ? new Map() : threats(props.game,props.perspective??(props.flipped ? 'black' : 'red')))
 const route = computed(() => {
   if (!props.advice) return
   const a = coordinates(screen(props.advice.from)), b = coordinates(screen(props.advice.to))
