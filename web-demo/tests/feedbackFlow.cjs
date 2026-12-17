@@ -76,9 +76,14 @@ async function game(browser,url,touch) {
   await shot('trap')
   assert.deepEqual(await page.evaluate(()=>window.sounds),['/voice/trap.wav'])
   await click('重来');await click('确认')
-  // 同样的挂角马将军，只有第十手黑炮的位置不同。核对实际播放与屏幕文字。
-  for (const [square,cue,label] of [[34,'hook','挂角马将军'],[43,'pinCannon','将军抽炮']]) {
-    await step([56,47,19,28,82,65,35,44,65,46,29,38,46,27,33,42,27,10,25,square])
+  // 同样的挂角马将军，对照有根炮、无根炮和有根車。核对实际播放与屏幕文字。
+  const cannonLine=[56,47,19,28,82,65,35,44,65,46,29,38,46,27,33,42,27,10]
+  const rookLine=[56,47,27,36,82,65,0,27,65,46,27,28,46,27,29,38,62,53,33,42,27,10]
+  for (const [line,square,cue,label] of [
+    [cannonLine,34,'hook','挂角马将军'],[cannonLine,43,'pinCannon','将军抽炮'],
+    [rookLine,34,'pinRook','将军抽車']
+  ]) {
+    await step([...line,25,square])
     await page.waitForTimeout(250)
     await page.evaluate(()=>{ window.sounds=[];window.requests=[] })
     await step([10,21])
@@ -86,7 +91,7 @@ async function game(browser,url,touch) {
     await page.waitForFunction(path=>window.sounds.includes(path),wav)
     assert.equal(await page.locator('.call').textContent(),label)
     await page.waitForTimeout(320)
-    await shot('root-'+square)
+    await shot(cue==='pinRook'?'root-rook':'root-'+square)
     assert.deepEqual(await page.evaluate(()=>window.requests),[wav])
     assert.deepEqual(await page.evaluate(()=>window.sounds),[wav])
     console.log('target 28, guard at',square,label,wav)

@@ -83,14 +83,30 @@ function afterEveryReply(g:Game, victim:Piece, test:(next:Game, target:Piece)=>b
   })
 }
 
-// 抽子只认本手新增的无根攻击。应将可能解开牵制或补上保护，因此要再次试吃和回吃。
-function winsLooseTarget(g:Game, victim:Piece, threats:Set<number>) {
-  return threats.size>0 && afterEveryReply(g,victim,(next,target)=>
-    attackers(next.pieces,target.at,next.turn).some(p=>
-      threats.has(p.id) && captureInfo(next.pieces,p.at,target.at)?.replies.length===0))
+// 抽子允许兵卒换車马炮、马炮换車。其它攻击仍须无根，不能只看攻击方向。
+function canWinTarget(attacker:Piece, target:Piece, replies:number) {
+  return replies===0 || (['pawn','horse','cannon'].includes(attacker.kind) && tradesUp(attacker,target))
 }
 
-// 打死車允许用小子换車，不把这个例外带入将军抽子。
+// 若对手能合法吃掉将军子且不亏回吃代价（白吃或以小换大），不额外报抽子。
+function sacrificesChecker(g:Game, checking:Piece[]) {
+  return checking.some(checker=>attackers(g.pieces,checker.at,g.turn).some(defender=>{
+    const info=captureInfo(g.pieces,defender.at,checker.at)
+    return info && (info.replies.length===0 || tradesUp(defender,checker))
+  }))
+}
+
+// 应将可能解除牵制或补根。每种应手之后都要用本手新增的攻击重新试吃。
+function winsTarget(g:Game, victim:Piece, threats:Set<number>) {
+  return threats.size>0 && afterEveryReply(g,victim,(next,target)=>
+    attackers(next.pieces,target.at,next.turn).some(p=>{
+      if (!threats.has(p.id)) return false
+      const info=captureInfo(next.pieces,p.at,target.at)
+      return info && canWinTarget(p,target,info.replies.length)
+    }))
+}
+
+// 打死車独立判断所有攻击者，允许用小子换車。
 function trapsRook(g:Game, victim:Piece) {
   return afterEveryReply(g,victim,(next,target)=>
     attackers(next.pieces,target.at,next.turn).some(p=>{
@@ -146,10 +162,12 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {
+    let allowPin=false
     // 移开蹩腿子也能造成马将军。只认落子后唯一的将军子，不限本手移动的棋子。
     if (check) {
       const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
       const checking=attackers(g.pieces,king.at,before.turn)
+      allowPin=!sacrificesChecker(g,checking)
       const horse=checking.length===1 ? checking[0] : undefined
       if (horse?.kind==='horse') {
         if (cornerSquare(horse.at)) hits.add('hook')
@@ -168,19 +186,19 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     // 闪击按新增攻击者的身份计数，允许两子同攻一个目标。
     const newAttackers=new Set<number>()
     for (const target of targets) {
-      const looseThreats=new Set<number>()
+      const pinThreats=new Set<number>()
       let created=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
         const info=captureInfo(g.pieces,a.at,target.at)
         if (!info) continue
         const old=before.pieces.find(p=>p.id===a.id)!
         if (captureInfo(before.pieces,old.at,target.at)) continue
-        if (check && !info.replies.length) looseThreats.add(a.id)
+        if (allowPin && canWinTarget(a,target,info.replies.length)) pinThreats.add(a.id)
         if (a.kind!=='general') newAttackers.add(a.id)
         created=true
       }
       if (!created) continue
-      if (check && winsLooseTarget(g,target,looseThreats))
+      if (allowPin && winsTarget(g,target,pinThreats))
         hits.add(target.kind==='rook'?'pinRook':target.kind==='horse'?'pinHorse':'pinCannon')
       if (!check && target.kind==='rook' && trapsRook(g,target)) hits.add('trap')
     }
