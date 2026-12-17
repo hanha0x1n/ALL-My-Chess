@@ -6,6 +6,8 @@
   "scripts": {
     "test": "node --test \"tests/*.test.ts\"",
     "dev": "vite",
+    "rooms": "node server/serve.ts",
+    "rooms:lan": "node server/serve.ts --lan",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",

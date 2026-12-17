@@ -1,0 +1,152 @@
+<!-- 好友联机入口。房主和来客共用这一页，入座后可以核对开局、时限和双方准备状态。 -->
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { native, useFriendRoom } from '../friendRoom'
+import { presets, type Settings } from '../localMatch'
+import { labels } from '../game'
+import { opposite } from '../rules/movement'
+import FriendMatch from './FriendMatch.vue'
+import ChessBoard from './ChessBoard.vue'
+defineProps<{prefs:Settings}>()
+const emit=defineEmits<{back:[]}>()
+const {view,saved,address,error,busy,connected,service,skew,probe,enter,act,reconnect,forget}=useFriendRoom()
+const joining=ref(false)
+const code=ref('')
+const password=ref('')
+const preset=ref(0)
+const moves=ref('')
+const confirming=ref(false)
+const ready=computed(()=>view.value?.ready.includes(view.value.side))
+const rule=computed(()=>presets[view.value?.clock.preset??0]!)
+const initial=computed(()=>view.value?.opening.map(m=>m.from+'-'+m.to).join(' ')??'')
+const dirty=computed(()=>view.value?.host && (moves.value.trim()!==initial.value || preset.value!==view.value.clock.preset))
+watch(()=>view.value?.round,()=>{
+  preset.value=view.value?.clock.preset??0
+  moves.value=initial.value
+  confirming.value=false
+  password.value=''
+})
+function configure(){
+  const lines=moves.value.trim()?moves.value.trim().split(/\s+/):[]
+  if (!lines.every(x=>/^\d{1,2}-\d{1,2}$/.test(x))) { error.value='每手用起点-终点，手与手之间用空格'; return }
+  const opening=lines.map(line=>{
+    const [from,to]=line.split('-').map(Number)
+    return {from:from!,to:to!}
+  })
+  void act({type:'configure',preset:preset.value,opening})
+}
+function back(e:Event){
+  if ((e instanceof KeyboardEvent && e.key!=='Escape') || (view.value && view.value.phase!=='waiting')) return
+  e.preventDefault()
+  if (!busy.value) emit('back')
+}
+onMounted(()=>{
+  if (!native || address.value) void probe()
+  window.addEventListener('chess-back',back)
+  window.addEventListener('keydown',back)
+})
+onUnmounted(()=>{
+  window.removeEventListener('chess-back',back)
+  window.removeEventListener('keydown',back)
+})
+</script>
+
+<template>
+  <FriendMatch v-if="view && view.phase!=='waiting'" :room="view" :code="saved?.code??''" :prefs="prefs" :connected="connected"
+    :busy="busy" :skew="skew" :error="error" :act="act" @reconnect="reconnect" @back="emit('back')"/>
+  <div v-else class="lobby" :class="{seated:view}">
+    <div v-if="view" class="preview">
+      <ChessBoard :game="view.game" :selected="null" :playing="true" :show-lights="false" :flipped="view.side==='black'"/>
+    </div>
+    <div class="paper">
+      <div class="top"><h2><span class="stamp">弈</span>好友联机</h2>
+        <button class="link" @click="emit('back')" :disabled="busy">返回首页</button>
+      </div>
+      <template v-if="!view">
+        <p class="muted">两人一桌 · 通过房间号邀请好友</p>
+        <label v-if="native">房间服务地址
+          <input v-model="address" :disabled="!!saved || busy" placeholder="https://…" type="url" @change="probe">
+        </label>
+        <div class="statusline">
+          <span :class="{ok:service==='服务在线'}">{{service||'请输入电脑端提供的 HTTPS 地址'}}</span>
+          <button class="link" @click="probe">检测连接</button>
+        </div>
+        <template v-if="saved">
+          <h3>房间 {{saved.code}}</h3>
+          <button class="primary wide" @click="reconnect">重连上局</button>
+          <button class="link wide" @click="confirming=true">忘记本机席位</button>
+          <div v-if="confirming" class="row">
+            <p>清除后无法找回这个席位，正在进行的对局仍会计时。</p>
+            <button @click="confirming=false">取消</button><button @click="forget(); confirming=false">确认清除</button>
+          </div>
+        </template>
+        <form v-else @submit.prevent="enter(joining?'join':'create',code,password)">
+          <div class="row">
+            <button type="button" :aria-pressed="!joining" @click="joining=false">创建房间</button>
+            <button type="button" :aria-pressed="joining" @click="joining=true">加入房间</button>
+          </div>
+          <label v-if="joining">房间号<input v-model.trim="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="六位数字"></label>
+          <label>房间密码<input v-model="password" type="password" maxlength="32" autocomplete="off" placeholder="可选，请勿使用常用密码"></label>
+          <button :disabled="busy" class="primary wide">{{joining?'入座':'开一桌'}}</button>
+        </form>
+        <p class="tip">临时房间仅在服务运行期间保留。对局断线照常计时，请用原窗口重连。</p>
+      </template>
+      <template v-else>
+        <div class="statusline">房间号 <strong>{{saved?.code}}</strong>
+          <span v-if="connected" class="ok">已连接</span><button v-else @click="reconnect">重新连接</button>
+        </div>
+        <div class="seats">
+          <span v-for="s in ([view.side,opposite(view.side)])" :key="s">
+            <b :class="s">{{labels[s]}}</b> · {{s===view.side?'我':view.opponent==='empty'?'待入座':view.opponent==='offline'?'已断线':'好友'}}
+            <small>{{view.ready.includes(s)?'已准备':'未准备'}}</small>
+          </span>
+        </div>
+        <p class="muted">{{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</p>
+        <p class="muted">{{initial?'指定开局 · '+initial:'标准开局 · 红方先行'}}</p>
+        <details v-if="view.host">
+          <summary>房主设置</summary>
+          <div class="row"><button v-for="(r,i) in presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{r.name}}</button></div>
+          <label>起始棋谱 · 留空恢复标准开局<input v-model="moves" placeholder="64-67 1-20"></label>
+          <p class="tip">从左上到右下编号 0～89，按完整回合填写，最多 80 手。</p>
+          <button class="wide" :disabled="busy||!connected||!dirty" @click="configure">应用设置</button>
+        </details>
+        <p class="tip">{{dirty?'请应用设置后再准备':view.note||'把房间号告诉好友，双方准备后开局。'}}</p>
+        <button class="primary wide" :disabled="busy||!connected||!!dirty" @click="act({type:'ready'})">{{ready?'取消准备':'准备'}}</button>
+        <button v-if="!confirming" class="link wide" @click="confirming=true">{{view.host?'解散房间':'离开房间'}}</button>
+        <div v-else class="row"><button @click="confirming=false">取消</button>
+          <button :disabled="busy||!connected" @click="act({type:'leave'})">{{view.host?'确认解散':'确认离开'}}</button>
+        </div>
+      </template>
+      <p v-if="error" role="alert">{{error}}</p>
+    </div>
+  </div>
+</template>
+<style scoped>
+.lobby {display:grid;align-items:center;width:min(94vw,440px);gap:26px}
+.seated {width:min(95vw,1060px);grid-template-columns:minmax(0,1.25fr) minmax(342px,1fr)}
+.preview {width:min(100%,72svh);justify-self:center}
+.paper {background:linear-gradient(120deg,#fffdf3fa,#fff7e6f2),url('/mountains.jpg') top/cover;border-radius:16px;border:1px solid #bea77e;outline:1px solid #bc935477;outline-offset:-8px;padding:clamp(22px,3vw,36px);box-shadow:0 16px 42px #0c302b32;min-width:0}
+.top,.statusline,.row,.seats,h2 {display:flex;align-items:center;justify-content:space-between;gap:8px}
+h2 {font: bold clamp(24px,3vw,32px) var(--brush)}
+.stamp {font-size:20px}
+.statusline {margin:15px 0;border-block:1px solid #ad875259;padding:9px 0;font-size:14px}
+strong {letter-spacing:.12em;font: bold 24px monospace}
+.row {margin-top:12px;flex-wrap:wrap}
+.row button,.seats span {flex:1}
+.seats {text-align:center;margin-bottom:14px}
+.seats span {background:#8150260b;border-radius:8px;padding:9px 0}
+small {display:block;color:#45675e}
+.muted,.tip {color:#52685d;font-size:14px;margin-top:8px;overflow-wrap:anywhere}
+.tip {font-size:13px;margin-top:12px}
+.link {border:0;background:none;padding:8px 0}
+.wide {margin-top:14px;width:100%}
+[aria-pressed=true] {background:#dbebdf;border-color:#246055}
+label,summary {display:block;margin-top:16px;font-weight:bold;font-size:15px}
+summary {display:list-item;cursor:pointer}
+input {width:100%;border:1px solid #ae936180;background:#fffdf7;border-radius:7px;display:block;padding:11px;margin-top:6px;font-weight:400;font-family:inherit;font-size:16px;color:inherit}
+.red,[role=alert] {color:var(--verm)}
+.black {color:#162128}
+.ok {color:#167054}
+[role=alert] {margin-top:12px}
+@media(max-width:760px),(orientation:portrait){.seated {width:min(94vw,440px);grid-template-columns:1fr;gap:14px}.preview {width:min(100%,33svh)}}
+</style>

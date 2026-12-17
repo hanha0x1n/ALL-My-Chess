@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
+import FriendLobby from './components/FriendLobby.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -44,6 +45,7 @@ const selected = computed(() => reviewing.value ? null : session.value.selected)
 const targets = computed(() => selected.value === null ? undefined : moveHints(game.value, selected.value))
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
+const friends = ref(false)
 const active = ref(false)
 const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
@@ -240,6 +242,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
+  if (friends.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -464,7 +467,8 @@ function returnToBoard() {
 </script>
 
 <template>
-  <HomeScreen v-if="!active" :summary="summary" :warning="warning"
+  <FriendLobby v-if="friends" :prefs="prefs" @back="friends=false" />
+  <HomeScreen v-else-if="!active" @friends="friends=true" :summary="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>

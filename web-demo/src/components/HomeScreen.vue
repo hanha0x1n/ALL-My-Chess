@@ -1,9 +1,9 @@
-<!-- 本地对局入口。选择时限与下方阵营，续局和新开局分开处理。 -->
+<!-- 同机对局与好友联机入口。选择时限与下方阵营，续局和新开局分开处理。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
 import { presets } from '../localMatch'
 defineProps<{ summary:string; warning:string }>()
-const emit = defineEmits<{ start:[preset:number,black:boolean]; resume:[]; settings:[] }>()
+const emit = defineEmits<{ start:[preset:number,black:boolean]; resume:[]; settings:[]; friends:[] }>()
 const mode = ref(0)
 const black = ref(false)
 </script>
@@ -22,6 +22,7 @@ const black = ref(false)
     </div>
     <div class="paper">
       <div class="caption"><h2>本地对局</h2>
+        <button class="friend" @click="emit('friends')">好友联机</button>
         <button class="gear" @click="emit('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m5 0h8M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="10.5" cy="6" r="2.4"/><circle cx="16.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>设置</button>
       </div>
       <p class="sub">双人同机 · 红方先行</p>
@@ -45,7 +46,7 @@ const black = ref(false)
       <p v-if="warning" role="alert">{{warning}}</p>
       <button class="primary begin" @click="emit('start',mode,black)">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v4.13.5</small>
+    <small>v5.15</small>
   </div>
 </template>
 
@@ -65,6 +66,8 @@ h1 {position:absolute;top:22%;left:3%;font:900 20cqw/1.2 var(--brush);letter-spa
 .paper {background:linear-gradient(120deg,#fffdf3ef,#fff7e6ee),url('/mountains.jpg') top/cover;border-radius:16px;border:1px solid #bea77e;outline:1px solid #bc935477;outline-offset:-8px;padding:clamp(26px,3.5vw,46px);box-shadow:0 16px 42px #0c302b32}
 .caption,.choices,.resume,.sides {display:flex;align-items:center;justify-content:space-between;gap:10px}
 h2 {margin:0;font-size:clamp(26px,3vw,34px);letter-spacing:.09em}
+.friend {padding:8px 10px;border:1px solid #18645a66;background:#e2ecde;margin-left:auto}
+@media(max-width:380px){.friend{padding:7px 4px;font-size:14px} h2{font-size:22px}.caption{gap:5px}}
 .gear {border:0;background:none;padding:8px 0}
 .gear svg {stroke:currentColor;stroke-width:1.7;fill:none;width:19px;height:19px}
 .sub {font-size:14px;color:#57675d;border-bottom:1px solid #ae93615c;padding-bottom:18px;margin-top:4px;letter-spacing:.06em}

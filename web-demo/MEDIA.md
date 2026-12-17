@@ -1,9 +1,10 @@
-# v4.13.5 对局素材清单
+# v5.15 对局素材清单
 
 对局模块只读取走子和结算结果。素材加载不阻塞选子，胜负由 game.ts 判定。所有图片、语音、音乐和短片随网页和 Android 安装包离线交付。
 
 | 用途 | 位置或来源 | 不可用时 |
 | --- | --- | --- |
+| 好友快捷语音 | public/voice/chat0.wav 至 chat3.wav，按 roomProtocol.ts 的顺序播放 | 仍显示文字 |
 | 高清棋子 | public/pieces.png，ChessPiece.vue 按阵营和种类截取 | 换用小图 |
 | 小图棋子 | public/pieces-small.png，屏幕密度不超过 1.5 时优先 | 换用大图 |
 | 备用棋子 | pieceAtlas.ts 选择图片，ChessPiece.vue 读取 pieces.ts 的棋名 | 加载中或两图都失败，显示带红黑汉字的圆盘 |
@@ -11,7 +12,7 @@
 | 首页装饰 | HomeScreen.vue 内联飞鸟与太阳，静物取自高清棋子图 | 缺图时只省略装饰棋子 |
 | 棋盘与按钮 | BoardGrid.vue、BoardActions.vue 等内联 SVG 与样式 | 无外部图片请求 |
 | 拿起、落下、悔棋 | pieceSound.ts 通过 Web Audio 合成，回放复用 | 无音频设备或权限时静音继续 |
-| 吃子、将军等语音与音乐 | public/voice 下 26 段本地合成 WAV，public/river.mp3 为原创五声音阶循环，默认关闭音乐 | 保留局面和文字反馈 |
+| 吃子、将军等语音与音乐 | public/voice 下 26 段战术与杀法语音，另有 4 段快捷对话，共 30 段本地合成 WAV，public/river.mp3 为原创五声音阶循环，默认关闭音乐 | 保留局面和文字反馈 |
 | 通用绝杀 | Finale.vue 内联图形和动画，可跳过，到时结算 | 禁用动画也会结算 |
 | 专属杀法视频 | public/finales 下 6 段原创 MP4，按杀法键名取用 | 播放失败转通用绝杀，跳过、超时均可结算 |
 
