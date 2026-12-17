@@ -1,22 +1,28 @@
 // 只读地比较走子前后局面，返回全部命中、默认主项与必播信息。棋规和胜负始终由 game.ts 决定。
 import { finished, legalMoves, move, type Game, type Piece } from './game.ts'
+import { tradesUp } from './pieces.ts'
 import { attackers, captureInfo, simulate, type Position } from './rules/movement.ts'
 
 export const words = {
   take:'吃', rook:'吃車', check:'将军', again:'再将', defend:'被将',
+  knight:'起马局', bishop:'飞象局', hook:'挂角马将军', stable:'卧槽马将军',
   center:'当头炮', fairy:'仙人指路', fork:'捉双', skewer:'串打', reveal:'闪击',
   advisor:'破士', elephant:'破象', trap:'打死車',
   pinRook:'将军抽車', pinHorse:'将军抽马', pinCannon:'将军抽炮',
-  mate:'绝杀', battery:'重炮杀', stagger:'双車错', horse:'马后炮', double:'双将杀', corner:'挂角马', face:'对面笑',
+  mate:'绝杀', battery:'重炮', stagger:'双車错', horse:'马后炮', double:'双将', corner:'八角马', face:'对面笑',
 } as const
 export type Cue = keyof typeof words
 // 同时匹配时按此顺序展示，保留其它命中供用户切换。
 export const finishes = ['battery','stagger','horse','corner','double','face'] as const
 export type Finish = typeof finishes[number]
-const priority: Cue[] = [...finishes,'mate','pinRook','pinCannon','pinHorse','again','check',
-  'trap','rook','reveal','skewer','fork','advisor','elephant','center','fairy','take']
+const priority: Cue[] = [...finishes,'mate','pinRook','pinCannon','pinHorse','hook','stable','again','check',
+  'trap','rook','reveal','skewer','fork','advisor','elephant','center','fairy','knight','bishop','take']
 const row = (p:number) => Math.floor(p/9)
 const col = (p:number) => p%9
+
+// 从对方底线数，区分九宫角和九宫外的卧槽位。翻转视角不改实际点号。
+const cornerSquare = (at:number) => [3,5].includes(col(at)) && [0,2,7,9].includes(row(at))
+const major = (p:Piece) => p.kind==='rook' || p.kind==='horse' || p.kind==='cannon'
 
 // 沿一条直线从近到远取子，横向不跨行。
 function ray(pieces: Piece[], from:number, dx:number, dy:number) {
@@ -42,13 +48,14 @@ export function findFinishes(g:Game): Finish[] {
       if (screen.kind==='cannon') hits.add('battery')
       if (screen.kind==='horse' && Math.abs(screen.at-king.at)===(x ? 2 : 18)) hits.add('horse')
     }
-    // 挂角马在对方九宫靠河的角上，攻击底线正中的将帅。
-    if (piece.kind==='horse' && col(king.at)===4 && [0,9].includes(row(king.at)) &&
-        Math.abs(x)===1 && Math.abs(y)===2) hits.add('corner')
     if (piece.kind==='rook' && g.pieces.some(p=>p.kind==='rook' && p.side===piece.side && p.id!==piece.id &&
       (x===0 ? Math.abs(col(p.at)-col(piece.at))===1 : Math.abs(row(p.at)-row(piece.at))===1) &&
       escapesWithout(p))) hits.add('stagger')
   }
+  // 八角马与将帅在同一九宫的对角，最后将军的往往是另一子。
+  if (cornerSquare(king.at) && g.pieces.some(p=>p.side===g.winner && p.kind==='horse' &&
+    cornerSquare(p.at) && Math.abs(row(p.at)-row(king.at))===2 && Math.abs(col(p.at)-col(king.at))===2))
+    hits.add('corner')
   const leader=g.pieces.find(p=>p.side===g.winner && p.kind==='general')
   if (leader && escapesWithout(leader)) hits.add('face')
   return finishes.filter(id=>hits.has(id))
@@ -59,12 +66,12 @@ export function findFinishes(g:Game): Finish[] {
   }
 }
 
-function canTake(pos: Position, target:Piece, id?:number) {
+function canTake(pos: Position, target:Piece) {
   return attackers(pos.pieces,target.at,pos.turn).some(p=>
-    (id===undefined || id===p.id) && !!simulate(pos,p.at,target.at))
+    !!simulate(pos,p.at,target.at))
 }
 
-// 保守验证一层应手。能解围、反将、移走目标或兑回攻击子时，不报打死車。
+// 保守验证一层应手。逃出、反将或兑車均可解围，马炮换車仍算丢車。
 function forcedLoss(g:Game, victim:Piece, trapped:boolean) {
   const replies=legalMoves(g)
   return replies.length>0 && replies.every(step=>{
@@ -72,8 +79,10 @@ function forcedLoss(g:Game, victim:Piece, trapped:boolean) {
     if (finished(next) || next.checked) return false
     const target=next.pieces.find(p=>p.id===victim.id)!
     if (!trapped) return canTake(next,target)
-    return attackers(next.pieces,target.at,next.turn).some(p=>
-      captureInfo(next.pieces,p.at,target.at)?.replies.length===0)
+    return attackers(next.pieces,target.at,next.turn).some(p=>{
+      const info=captureInfo(next.pieces,p.at,target.at)
+      return info && (!info.replies.length || tradesUp(p,target))
+    })
   })
 }
 
@@ -83,11 +92,11 @@ function lineTargets(g:Game, p:Piece) {
   return directions.some(([dx,dy])=>{
     const line=ray(g.pieces,p.at,dx,dy).slice(p.kind==='cannon'?1:0)
     const first=line[0], second=line[1]
-    // 将帅不是可吃目标。例如当头炮瞄着中卒与将，不能因此报串打。
-    if (!first || !second || first.side===p.side || second.side===p.side ||
-        second.kind==='general' || !captureInfo(g.pieces,p.at,first.at)) return false
+    // 只有两个无根大子才算。前子移开后重新检查炮架、马腿与后子的合法回吃。
+    if (!first || !second || !major(first) || !major(second) ||
+        captureInfo(g.pieces,p.at,first.at)?.replies.length!==0) return false
     const cleared=g.pieces.filter(q=>q.id!==first.id)
-    return !!captureInfo(cleared,p.at,second.at)
+    return captureInfo(cleared,p.at,second.at)?.replies.length===0
   })
 }
 
@@ -112,6 +121,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
   if (victim?.kind==='advisor') hits.add('advisor')
   if (victim?.kind==='elephant') hits.add('elephant')
   if (ply===1 && before.turn==='red' && before.pieces.length===32) {
+    if (actor.kind==='horse' && ((step.from===82 && step.to===65) || (step.from===88 && step.to===69))) hits.add('knight')
+    if (actor.kind==='elephant' && [83,87].includes(step.from) && step.to===67) hits.add('bishop')
     if (actor.kind==='cannon' && [64,70].includes(step.from) && step.to===67) hits.add('center')
     if (actor.kind==='pawn' && [56,60].includes(step.from) && step.to===step.from-9) hits.add('fairy')
   }
@@ -120,30 +131,40 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {
-    const attacks={turn:before.turn,pieces:g.pieces}
+    // 看真正将军的马，不能因九宫角上恰好另有一匹马而误报。
+    if (check) {
+      const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
+      for (const a of attackers(g.pieces,king.at,before.turn)) {
+        if (a.kind!=='horse') continue
+        if (cornerSquare(a.at)) hits.add('hook')
+        if ([11,15,74,78].includes(a.at)) hits.add('stable')
+      }
+    }
     const direct=new Set<number>()
+    const newAttackers=new Set<number>()
     let fresh=false
-    // 同一攻击原本就存在时不重复算作新战术。以 id 追踪棋子，方向与翻转无关。
+    // 按攻击者和目标的身份对比。捉双数无根目标，闪击数本步新产生进攻的不同棋子。
     for (const target of g.pieces) {
-      if (target.side!==g.turn) continue
-      const king=target.kind==='general'
-      const now=attackers(g.pieces,target.at,before.turn)
-      if (!now.length) continue
-      const prior=attackers(before.pieces,target.at,before.turn)
+      if (target.side!==g.turn || !major(target)) continue
       let created=false
-      for (const a of now) {
-        if (!king && !simulate(attacks,a.at,target.at)) continue
-        if (a.id===actor.id && !king) direct.add(target.id)
-        if (prior.some(old=>old.id===a.id && (king || simulate(before,old.at,target.at)))) continue
-        if (a.id!==actor.id) hits.add('reveal')
-        else fresh=true
+      for (const a of attackers(g.pieces,target.at,before.turn)) {
+        const info=captureInfo(g.pieces,a.at,target.at)
+        if (!info) continue
+        const loose=a.id===actor.id && !info.replies.length
+        if (loose) direct.add(target.id)
+        const old=before.pieces.find(p=>p.id===a.id)!
+        const prior=captureInfo(before.pieces,old.at,target.at)
+        if (loose && !prior) fresh=true
+        if (prior) continue
+        if (a.kind!=='general') newAttackers.add(a.id)
         created=true
       }
-      if (!created || king) continue
-      if (check && ['rook','horse','cannon'].includes(target.kind) && forcedLoss(g,target,false))
+      if (!created) continue
+      if (check && forcedLoss(g,target,false))
         hits.add(target.kind==='rook'?'pinRook':target.kind==='horse'?'pinHorse':'pinCannon')
       if (!check && target.kind==='rook' && forcedLoss(g,target,true)) hits.add('trap')
     }
+    if (newAttackers.size>=2) hits.add('reveal')
     if (fresh && direct.size>=2) hits.add('fork')
     if (lineTargets(g,actor) && !lineTargets(before,before.pieces.find(p=>p.id===actor.id)!)) {
       hits.add('skewer')
@@ -154,15 +175,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
   return {hits:ordered,main:ordered[0],mates,capture,check}
 }
 
-// 基础吃子和将军不受战术开关影响。组合语音已包含“将军”，避免重复播报。
-export function playlist(info: Feedback, tactics:boolean, defending:boolean) {
-  const main=info.main
-  const combined=tactics && main?.startsWith('pin')
-  const queue: Cue[]=[]
-  if (combined && main) queue.push(main)
-  else if (info.check) queue.push(info.check==='again' ? 'again' : defending?'defend':'check')
-  if (info.capture) queue.push(info.capture)
-  if (tactics && main && !combined && !queue.includes(main) && main!=='check' && main!=='again')
-    queue.push(main)
-  return queue
+// 只选择一个可播放的术语。关闭战术语音时只在基础项中选，避免组合播报叠加。
+export function voiceCue(info: Feedback, tactics:boolean, defending:boolean): Cue | undefined {
+  const cue=tactics ? info.main : info.check ?? info.capture
+  return cue==='check' && defending ? 'defend' : cue
 }

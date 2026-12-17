@@ -1,20 +1,23 @@
 // 显示方向、支招权限和威胁提示。下方为己方，翻转只改变显示映射。
 import { finished, legalMoves, move, type Game, type Side } from './game.ts'
+import { tradesUp, type Piece } from './pieces.ts'
 import { POINT_COUNT } from './coordinates.ts'
 import { attackers, opposite, captureInfo } from './rules/movement.ts'
 
 export const orient = (at: number, flipped = false) => flipped ? POINT_COUNT - 1 - at : at
 export const canSuggest = (g: Game, mine: Side) => !finished(g) && g.turn === mine
 
-// 威胁灯关注现局。逐一检验真实吃法，只要能合法回吃，就不因多子围攻而亮灯。
-function exposed(g: Game, at: number, side: Side, ignoreRoot = false) {
+// 威胁灯关注现局。逐一检验真实吃法，若传入灯光目标，还要考虑双方子力等级。
+function exposed(g: Game, at: number, side: Side, lightTarget?: Piece) {
   return attackers(g.pieces, at, opposite(side)).some(piece => {
     const info = captureInfo(g.pieces, piece.at, at)
-    return info !== undefined && (ignoreRoot || info.replies.length === 0)
+    if (!info) return false
+    if (!info.replies.length) return true
+    return lightTarget && (lightTarget.kind === 'rook' || tradesUp(piece,lightTarget))
   })
 }
 
-// 先试走，再用威胁灯的同一判据检查落子。对方吃后本方能合法回吃，就有根。
+// 先试走，落点提示仍然只看有无真根。对方吃后本方能合法回吃，就有根。
 // 红色也允许走，可能是主动兑子或弃子。非法点不进入映射。
 export type MoveHints = ReadonlyMap<number, 'safe' | 'risky'>
 export function moveHints(game: Game, from: number): MoveHints {
@@ -28,7 +31,7 @@ export function moveHints(game: Game, from: number): MoveHints {
 }
 
 // 将帅警示优先，被将时只额外检查上一步直接将军的子。
-// 俥和車只要能被合法吃到就亮灯。此例外不改变落点颜色或长捉判定。
+// 俥和車被攻、其余子被低级子攻击时，即使有根也亮灯。此例外不改变落点颜色或长捉判定。
 export function threats(g: Game, mine: Side) {
   const lights = new Map<number,'danger'|'opportunity'>()
   if (finished(g)) return lights
@@ -39,7 +42,7 @@ export function threats(g: Game, mine: Side) {
     targets = attackers(g.pieces,king.at,opposite(g.turn)).filter(p=>p.at===g.last!.to)
   }
   for (const p of targets) {
-    if (p.kind !== 'general' && exposed(g,p.at,p.side,p.kind === 'rook')) {
+    if (p.kind !== 'general' && exposed(g,p.at,p.side,p)) {
       lights.set(p.at, p.side===mine ? 'danger' : 'opportunity')
     }
   }

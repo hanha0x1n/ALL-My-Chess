@@ -7,7 +7,7 @@ import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
 import MateScene from './components/MateScene.vue'
-import { analyse, playlist, words, type Feedback } from './tactics'
+import { analyse, voiceCue, words, type Feedback } from './tactics'
 import { setMusic, speak, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
@@ -69,7 +69,7 @@ function announce(history:Game[], at:number, simulated=false) {
   const before=history[at-1], after=history[at]
   if (!before || !after?.last) return
   const result=analyse(before,after,simulated ? 0 : at,history[at-2])
-  speak(playlist(result,prefs.value.voice,after.turn===mine.value))
+  speak(voiceCue(result,prefs.value.voice,after.turn===mine.value))
   if (!result.main) return
   notice.value=result
   if (after.end!=='checkmate' || simulated || reviewing.value)

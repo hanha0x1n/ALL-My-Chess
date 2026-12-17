@@ -3,37 +3,19 @@ import { words, type Cue } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
-let serial=0
+// 每步至多使用一个文件。两种马将军的停顿已包含在对应的音频里。
 export function stopVoice() {
-  serial++
-  if (speech) {
-    speech.onended=speech.onerror=null
-    speech.pause()
-  }
+  speech?.pause()
 }
-export function speak(cues:Cue[]) {
+export function speak(cue?:Cue) {
   stopVoice()
-  const stamp=serial
-  const queue=cues.slice()
-  function playNext() {
-    if (stamp!==serial) return
-    const id=queue.shift()
-    if (!id) return
-    try {
-      const audio=speech ??= new Audio()
-      let done=false
-      const advance=()=>{
-        if (done || stamp!==serial) return
-        done=true
-        playNext()
-      }
-      audio.onended=audio.onerror=advance
-      audio.src='/voice/'+id+'.wav'
-      audio.title=words[id]
-      void audio.play().catch(advance)
-    } catch { playNext() }
-  }
-  playNext()
+  if (!cue) return
+  try {
+    const audio=speech ??= new Audio()
+    audio.src='/voice/'+cue+'.wav'
+    audio.title=words[cue]
+    void audio.play().catch(()=>{})
+  } catch { /* 媒体不可用时保留文字 */ }
 }
 
 // 音乐默认关闭。处于后台、暂停或者结束时不继续消耗电量。

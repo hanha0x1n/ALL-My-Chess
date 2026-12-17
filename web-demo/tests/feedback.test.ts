@@ -1,7 +1,7 @@
 // 优先级、开关、镜像与所有人工标注逐局核对。识别过程不得写回棋局。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { analyse, findFinishes, playlist, type Cue } from '../src/tactics.ts'
+import { analyse, findFinishes, voiceCue, type Cue } from '../src/tactics.ts'
 import { inCheck, opposite } from '../src/rules/movement.ts'
 import { framesFor, samples } from './feedbackCases.ts'
 import { move } from '../src/game.ts'
@@ -33,15 +33,27 @@ test('语音关闭一般战术仍保留基础播报，组合播报不会重复�
   function cues(main:Cue, enabled=false, defend=false){
     const sample=samples.find(x=>x.expected[0]===main)!
     const h=framesFor(sample)
-    return playlist(analyse(h.at(-2)!,h.at(-1)!,h.length-1,h.at(-3)),enabled,defend)
+    return voiceCue(analyse(h.at(-2)!,h.at(-1)!,h.length-1,h.at(-3)),enabled,defend)
   }
-  assert.deepEqual(cues('pinRook',true),['pinRook','take'])
-  assert.deepEqual(cues('pinRook'),['check','take'])
-  assert.deepEqual(cues('advisor'),['take'])
-  assert.deepEqual(cues('rook'),['rook'])
-  assert.deepEqual(cues('check',false,true),['defend'])
-  assert.deepEqual(cues('again'),['again'])
-  assert.deepEqual(cues('center'),[])
-  assert.deepEqual(cues('fork',true),['fork'])
-  assert.deepEqual(cues('battery',true),['check','battery'])
+  assert.equal(cues('pinRook',true),'pinRook')
+  assert.equal(cues('pinRook'),'check')
+  assert.equal(cues('advisor'),'take')
+  assert.equal(cues('rook'),'rook')
+  assert.equal(cues('check',false,true),'defend')
+  assert.equal(cues('again'),'again')
+  assert.equal(cues('center'),undefined)
+  assert.equal(cues('fork',true),'fork')
+  assert.equal(cues('battery',true),'battery')
+  assert.equal(cues('hook',true),'hook')
+  assert.equal(cues('stable',true),'stable')
+  assert.equal(cues('skewer',true),'skewer')
+})
+
+test('马将军、打死車和闪击按棋局识别，红黑镜像一致',()=>{
+  for(const sample of samples.filter(s=>s.expected.some(id=>['hook','stable','trap','reveal','skewer','fork'].includes(id)))) {
+    const h=framesFor(sample), prev=h.at(-2)!, last=h.at(-1)!.last!
+    const mirrored={turn:opposite(prev.turn),pieces:prev.pieces.map(p=>({...p,side:opposite(p.side),at:89-p.at}))}
+    const after=move(mirrored,89-last.from,89-last.to)!
+    assert.deepEqual(analyse(mirrored,after,25).hits,sample.expected,sample.name)
+  }
 })

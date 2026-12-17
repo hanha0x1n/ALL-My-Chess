@@ -1,6 +1,6 @@
 """为杀法生成原创金色笔轨、光点动画与五声音阶循环。需要 numpy、Pillow 和 imageio-ffmpeg。"""
 from pathlib import Path
-import math, random, subprocess, wave
+import math, random, subprocess, wave, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from imageio_ffmpeg import get_ffmpeg_exe
@@ -20,6 +20,8 @@ for path in (assets/'voice').glob('*.wav'):
     with wave.open(str(path),'wb') as out:
         out.setparams(params)
         out.writeframes(data.tobytes())
+
+if '--voice-only' in sys.argv: sys.exit(0)
 
 # 32 秒原创乐句，琴弦逐次拨响，尾音按周期叠回起点。
 rate=32000

@@ -173,3 +173,15 @@ test('被将时压低无关的車灯，仍能提示有根且可被吃的将军�
   const taken=move(check,67,76)!
   ok(move(taken,77,76))
 })
+
+test('低级子吃有根马炮也亮，有根同级交换和高换低不亮',()=>{
+  for (const id of [1,9]) {
+    const rooted={0:2,[id]:38}
+    const pawn=setup({...rooted,27:47})
+    strictEqual(threats(pawn,'red').get(38),'opportunity')
+    strictEqual(threats(pawn,'black').get(38),'danger')
+    strictEqual(threats(setup({...rooted,17:55}),'red').has(38),false)
+    strictEqual(threats(setup({...rooted,16:36}),'red').has(38),false)
+  }
+  strictEqual(threats(setup({0:2,11:38,27:47}),'red').has(38),false)
+})
