@@ -145,23 +145,27 @@ async function sequence(browser,url,touch){
   await hit(page.locator('.choices button').filter({hasText:'闪电棋'}))
   await click('另开新局')
   await click('放弃并开局')
-  assert.equal(await time(),'00:30')
+  assert.equal(await time(),'00:15')
   assert(await button('沙盘').isDisabled())
   await shot('flash')
   await click('对局菜单')
   await click('求和')
-  await advance(30000)
+  await advance(15000)
   assert.equal(await modal(),'黑方获胜')
   await click('再来一局')
-  // 闪电棋第 1 手走 29 秒，其后每次用 19 秒。红方第 16 次行棋时局时剩 5 秒。
+  // 闪电棋首手 14 秒，随后 29 手各 19 秒。红再走 15 秒，黑走 1 秒，红局时仅剩 5 秒。
   const line=[[64,46],[19,20],[58,49],[27,36],[82,63],[25,16],[70,69],[16,17],[69,67],[20,11],
     [60,51],[31,40],[46,64],[11,20],[51,42],[20,23],[64,66],[23,24],[87,71],[24,22],
     [66,75],[17,13],[75,72],[36,45],[72,75],[1,20],[67,58],[35,44],[75,30],[0,18]]
   for(const [index,[a,b]] of line.entries()){
-    assert.equal(await time(),index===0?'00:30':'00:20')
-    await advance(index===0?29000:19000)
+    assert.equal(await time(),index===0?'00:15':'00:20')
+    await advance(index===0?14000:19000)
     await step(a,b)
   }
+  await advance(15000)
+  await step(83,67)
+  await advance(1000)
+  await step(13,15)
   assert.equal(await page.locator('.clocks .red b').innerText(),'00:05')
   await advance(5000)
   assert.equal(await modal(),'黑方获胜')
@@ -169,8 +173,16 @@ async function sequence(browser,url,touch){
   await click('返回棋盘')
   await click('本局回放')
   await click('下一步')
-  assert(await button('沙盘').isDisabled())
-  assert.match(await page.locator('.info').innerText(),/闪电棋禁用沙盘/)
+  const frame=await page.locator('.replay-status').innerText()
+  await click('沙盘')
+  await advance(30000)
+  await step(19,20)
+  assert.equal(await page.locator('.clocks').count(),0)
+  assert.equal(await page.locator('.status b').innerText(),'1')
+  await shot('flash-review')
+  await click('返回回放')
+  assert.equal(await page.locator('.replay-status').innerText(),frame)
+  assert.equal(await saved(),null)
   await click('退出回放')
   await click('首页')
   // 跳过定时刷新，在点击落点的一瞬间检测超时。

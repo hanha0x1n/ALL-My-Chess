@@ -183,8 +183,13 @@ main.simulation .actions.tools {
 .info .legend {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 12px}
 .legend span {display:inline-flex;align-items:center;gap:5px}
 .legend span::before {content:'';width:9px;height:9px;border-radius:50%;background:#d33427}
-.legend span:nth-child(2)::before {background:#12954a}
-.legend span.open-point::before {background:#265080}
+.legend span + span::before, .legend .safe::before {background:#087944}
+.legend .safe + span::before {background:#c52b1b}
+.toast {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:8;
+  pointer-events:none; white-space:nowrap; border-radius:24px; padding:9px 16px;
+  background:#152d28ed; color:#fffaf0; font-size:14px; box-shadow:0 3px 12px #162b2340;
+}
 @media(min-width:560px) and (orientation:landscape) {
   .info .legend {justify-content:start;font-size:12px;column-gap:9px}
 }

@@ -198,7 +198,9 @@ async function sequence(browser, url, touch) {
   await check(1,32,0,black)
   await at(67)
   await check(1,32,0,black)
-  assert.match(await page.locator('.info').innerText(), /不合法/)
+  assert.equal(await page.locator('.legal[data-at="67"]').count(),0)
+  assert.match(await page.locator('.toast').innerText(), /不合法/)
+  await page.locator('.toast').waitFor({state:'hidden',timeout:3500})
   await at(25)
   assert.equal(await page.locator('.legal.capture[data-at="88"]').count(),1)
   assert(await page.locator('.legal:not(.capture)').count()>0)
@@ -220,7 +222,8 @@ async function sequence(browser, url, touch) {
 
   // 有根的黑马可以隔炮吃，但不亮绿灯。再让两个无根兵卒正面相遇。
   await at(64)
-  assert.equal(await page.locator('.legal.capture[data-at="1"]').count(),1)
+  assert.equal(await page.locator('.legal:not(.risky)[data-at="67"]').count(),1)
+  assert.equal(await page.locator('.legal.risky.capture[data-at="1"]').count(),1)
   assert.equal(await page.locator('.light').count(),0)
   await at(64)
   for (const n of [56,47,29,38,47]) await at(n)

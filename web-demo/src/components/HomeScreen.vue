@@ -1,7 +1,7 @@
 <!-- 本地对局入口。选择时限与下方阵营，续局和新开局分开处理。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
-import { presets, openingSeconds } from '../localMatch'
+import { presets } from '../localMatch'
 defineProps<{ summary:string; warning:string }>()
 const emit = defineEmits<{ start:[preset:number,black:boolean]; resume:[]; settings:[] }>()
 const mode = ref(0)
@@ -29,7 +29,7 @@ const black = ref(false)
         <span>{{ summary }}</span>
         <button @click="emit('resume')">继续上一局</button>
       </div>
-      <fieldset><legend>对局时限 <span class="opening">首手 {{openingSeconds}} 秒{{presets[mode]?.sandbox ? '' : ' · 禁用沙盘'}}</span></legend>
+      <fieldset><legend>对局时限 <span class="opening">首手 {{presets[mode]?.opening}} 秒{{presets[mode]?.sandbox ? '' : ' · 实战无沙盘'}}</span></legend>
         <div class="choices">
           <button v-for="(rule,i) in presets" :key="rule.name" :aria-pressed="mode===i" @click="mode=i">
             <strong>{{rule.name}}</strong><span>局 {{rule.minutes}} 分</span><span>步 {{rule.seconds}} 秒</span>
@@ -45,7 +45,7 @@ const black = ref(false)
       <p v-if="warning" role="alert">{{warning}}</p>
       <button class="primary begin" @click="emit('start',mode,black)">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v3.14.1</small>
+    <small>v3.14.2</small>
   </div>
 </template>
 

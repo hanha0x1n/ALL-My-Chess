@@ -1,7 +1,7 @@
 // v2.12.1 的视角、棋谱、灯光、支招与独立沙盘回归。
 import { test } from 'node:test'
 import { deepStrictEqual, ok, strictEqual } from 'node:assert'
-import { canSuggest, orient, threats } from '../src/boardView.ts'
+import { canSuggest, orient, threats, moveHints } from '../src/boardView.ts'
 import { notation } from '../src/notation.ts'
 import { suggest } from '../src/advice.ts'
 import { move, start, legalMoves } from '../src/game.ts'
@@ -38,12 +38,15 @@ test('开局双方马都有真根，能吃但不亮威胁灯', () => {
     ok(legalMoves({...g,turn:side}).some(m=>[1,7,82,88].includes(m.to)))
   }
 })
-test('真根、假根和攻守数量按能合法回吃的棋子身份计算', () => {
+test('一根可防两攻，受牵制的假根不能回吃', () => {
   const one=setup({0:2,1:38,16:36})
   strictEqual(threats(one,'red').has(38),false)
   const two=setup({0:2,1:38,16:36,24:56})
-  strictEqual(threats(two,'red').get(38),'opportunity')
-  strictEqual(threats(two,'black').get(38),'danger')
+  strictEqual(threats(two,'red').has(38),false)
+  strictEqual(threats(two,'black').has(38),false)
+  const bare=setup({1:38,16:36,24:56})
+  strictEqual(threats(bare,'red').get(38),'opportunity')
+  strictEqual(threats(bare,'black').get(38),'danger')
   strictEqual(threats(setup({0:2,1:38,16:36,24:56,8:44}),'red').has(38),false)
   // 黑車被红俥钉在将前，不能从 40 横移到 38 回吃。
   strictEqual(threats(setup({0:40,1:38,16:36,24:76}),'red').get(38),'opportunity')
@@ -113,4 +116,18 @@ test('被将时支招必须解将，当前视角不轮到自己则禁用', () =>
   strictEqual(canSuggest(g,'black'),false)
   const tip = suggest(g)!
   ok(legalMoves(g).some(m=>m.from===tip.from && m.to===tip.to))
+})
+
+test('落点区分直接回吃、安全平炮和非法点，计算不改变实战',()=>{
+  const g=start()
+  const hints=moveHints(g,64)
+  strictEqual(hints.get(1),'risky')
+  strictEqual(hints.get(67),'safe')
+  strictEqual(hints.has(47),false)
+  deepStrictEqual(g,start())
+})
+test('走后才判断空点风险，排除被牵制的攻击和送将走法',()=>{
+  strictEqual(moveHints(setup({0:2,16:36,24:56}),36).get(38),'risky')
+  strictEqual(moveHints(setup({0:40,1:38,16:36,24:76}),36).get(38),'safe')
+  strictEqual(moveHints(setup({20:85,16:49,1:47}),49).has(47),false)
 })

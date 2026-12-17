@@ -13,7 +13,7 @@ import { replay, stepsOf } from './record'
 import { labels, legalMoves, endings, type Game, type Side } from './game'
 import { canUndo, choose, createSession, current, sandbox, undo, type Session } from './session'
 import { notation } from './notation'
-import { canSuggest } from './boardView'
+import { canSuggest, moveHints } from './boardView'
 import type { Step } from './rules/movement'
 
 // 实战不随界面模式切换而丢失。沙盘从第零步开始，只能退回自己的起点。
@@ -27,6 +27,7 @@ const playing = ref(false)
 const flipped = ref(false)
 const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
 const illegal = ref(false)
+let toastTimer: number
 const frames = shallowRef<Game[]>([])
 // 回放期间允许临时进入沙盘。保留原帧和游标，只有当前显示回放时才锁定棋盘。
 const inReplay = computed(() => frames.value.length > 0)
@@ -38,8 +39,7 @@ const shown = computed(() => reviewing.value ? frame.value! : game.value)
 const canReview = computed(() => !!current(live.value).end &&
   !trial.value && !playing.value && !reviewing.value)
 const selected = computed(() => reviewing.value ? null : session.value.selected)
-const targets = computed(() => selected.value === null ? [] :
-  legalMoves(game.value, selected.value).map(step => step.to))
+const targets = computed(() => selected.value === null ? undefined : moveHints(game.value, selected.value))
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const active = ref(false)
@@ -47,7 +47,7 @@ const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
 const real = computed(()=>current(live.value))
 const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
-const allowTrial = computed(()=>presets[clock.value.preset]!.sandbox)
+const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.sandbox)
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效' }
@@ -78,7 +78,7 @@ let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
 function remember(data:ReturnType<typeof restore>) {
   previous = data
-  summary.value = (data.clock.legacy ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
+  summary.value = (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
     labels[current(data.session).turn] + '行棋'
 }
 const dialogs = {
@@ -266,6 +266,7 @@ function cancel() {
   worker = undefined
   advice.value = undefined
   thinking.value = failed.value = false
+  clearTimeout(toastTimer)
   illegal.value = false
 }
 onUnmounted(cancel)
@@ -361,10 +362,9 @@ const hint = computed(() => {
   if (thinking.value) return '正在计算推荐走法…'
   if (failed.value) return '未能取得建议，请重试。'
   if (g.checked) return '将军！' + labels[g.turn] + '必须先应将。'
-  if (illegal.value) return '这一步不合法，请另选落点。'
   if (session.value.needsSelection) return '请先选择' + labels[g.turn] + '棋子。'
   const piece = g.pieces.find(p => p.at === selected.value)
-  if (piece) return '已选「' + piece.name + '」 · ' + (targets.value.length ? targets.value.length + ' 个合法落点' : '无合法落点')
+  if (piece) return '已选「' + piece.name + '」 · ' + (targets.value?.size ? targets.value.size + ' 个合法落点' : '无合法落点')
   return (trial.value ? '' : '我执' + (flipped.value ? '黑' : '红') + ' · ') + '请点选' + labels[g.turn] + '棋子'
 })
 
@@ -373,8 +373,12 @@ function handlePoint(at: number) {
   cancel()
   message.value = ''
   const result = choose(session.value, at)
-  illegal.value = result === 'illegal'
-  if (illegal.value || result === 'ignored') return
+  if (result === 'illegal') {
+    illegal.value = true
+    toastTimer = window.setTimeout(() => { illegal.value = false }, 1600)
+    return
+  }
+  if (result === 'ignored') return
   if (result !== 'moved') {
     if (prefs.value.sound) playPiece(result === 'selected' ? 'lift' : 'place')
     return
@@ -439,23 +443,24 @@ function returnToBoard() {
     </div>
     <div class="playfield">
       <div class="stage">
-        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? [] : targets"
+        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? undefined : targets"
           :show-lights="prefs.lights" :show-recent="prefs.recent"
           :flipped="flipped" :advice="advice" :playing="playing || reviewing" @choose="handlePoint">
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
+        <span v-if="illegal" class="toast" role="status">{{ shown.checked ? '这一步不合法，请先解将' : '这一步不合法，请另选落点' }}</span>
         <Finale v-if="playing" @done="finish" />
       </div>
     </div>
     <div class="info">
       <p role="status" :class="{ warning: !!message || (!reviewing && shown.checked && !shown.end) }">{{ message || hint }}</p>
       <p v-if="warning" role="alert">{{ warning }}</p>
-      <p v-else-if="reviewing && !allowTrial">闪电棋禁用沙盘</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
+      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>走后可能被吃</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
-      <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span><span class="open-point" v-if="prefs.legal">可走</span></p>
+      <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span></p>
     </div>
     <div v-if="reviewing" class="actions review">
       <button :disabled="cursor === 0" @click="stepReplay(-1)">上一步</button>

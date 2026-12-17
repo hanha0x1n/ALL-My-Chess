@@ -2,7 +2,7 @@
      点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { orient, threats } from '../boardView'
+import { orient, threats, type MoveHints } from '../boardView'
 import type { Step } from '../rules/movement'
 import { hitsPoint } from '../pointHit'
 import BoardGrid from './BoardGrid.vue'
@@ -10,7 +10,7 @@ import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: number[]; flipped?: boolean; advice?: Step }>()
+const props = defineProps<{ showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
 const emit = defineEmits<{ choose: [at: number] }>()
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
@@ -49,7 +49,8 @@ function describe(at: number, piece?: Piece) {
   const light = lights.value.get(at)
   return point + trace + (piece ? labels[piece.side] + piece.name : '空位') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
-    (props.targets?.includes(at) ? (piece ? '，可吃' : '，可走') : '')
+    (props.targets?.get(at) === 'risky' ? '，可走，走后可能被吃' :
+      props.targets?.has(at) ? (piece ? '，可吃' : '，可走') : '')
 }
 </script>
 
@@ -61,7 +62,7 @@ function describe(at: number, piece?: Piece) {
       <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="{ piece, at } in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || finished(game)"
-        :class="{ origin: showRecent !== false && game.last?.from === at, legal: targets?.includes(at), capture: !!piece,
+        :class="{ origin: showRecent !== false && game.last?.from === at, legal: targets?.has(at), risky: targets?.get(at) === 'risky', capture: !!piece,
           check: game.checked && piece?.kind === 'general' && piece.side === game.turn }" @click="choosePoint($event, at)" />
       <svg v-if="route" class="route" viewBox="0 0 9 10" aria-hidden="true">
         <line v-bind="route" stroke="#144269" stroke-width=".13"/>
@@ -122,11 +123,22 @@ function describe(at: number, piece?: Piece) {
 .route circle { animation: signal 1.55s ease-in-out infinite }
 @keyframes signal { 0%,100% {opacity:.5} 60% {opacity:1} }
 @media (prefers-reduced-motion:reduce) { .route circle {animation:none} }
-/* 空位用蓝点，吃子目标沿用棋子上的红绿光效。点击层不改变灯光。 */
+/* 空位用圆点，吃子用四角标记，和棋子外围的威胁灯分开。 */
 .point:not(:disabled):hover { filter:none }
+.legal { --hint:#087944 }
+.legal.risky { --hint:#c52b1b }
+.legal.capture::before {
+  content:''; position:absolute; inset:1%; z-index:4; pointer-events:none;
+  --bar:linear-gradient(var(--hint) 0 0);
+  background:
+    var(--bar) left top, var(--bar) right top, var(--bar) left bottom, var(--bar) right bottom,
+    var(--bar) left top, var(--bar) right top, var(--bar) left bottom, var(--bar) right bottom;
+  background-size:24% 7%,24% 7%,24% 7%,24% 7%,7% 24%,7% 24%,7% 24%,7% 24%;
+  background-repeat:no-repeat; filter:drop-shadow(0 0 1px white);
+}
 .legal:not(.capture)::after, .check::after {
   content:''; position:absolute; inset:35%; border-radius:50%; pointer-events:none;
-  background:#265080; border:1.5px solid #eeffd8; box-shadow:0 1px 4px #133e33aa;
+  background:var(--hint); border:1.5px solid white; box-shadow:0 1px 4px #133e33aa;
 }
 .check::after {
   inset:1%; border:max(2px,.48cqw) solid #cf2d16; background:none; z-index:3;
