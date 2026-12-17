@@ -1,7 +1,11 @@
 <!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，规则只在 game.ts 里执行。 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
+import HomeScreen from './components/HomeScreen.vue'
+import { opposite } from './rules/movement'
+import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
+  restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
 import Finale from './components/Finale.vue'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
@@ -9,7 +13,7 @@ import { replay, stepsOf } from './record'
 import { labels, legalMoves, endings, type Game, type Side } from './game'
 import { canUndo, choose, createSession, current, sandbox, undo, type Session } from './session'
 import { notation } from './notation'
-import { canSuggest } from './boardView'
+import { canSuggest, moveHints } from './boardView'
 import type { Step } from './rules/movement'
 
 // 实战不随界面模式切换而丢失。沙盘从第零步开始，只能退回自己的起点。
@@ -23,6 +27,7 @@ const playing = ref(false)
 const flipped = ref(false)
 const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
 const illegal = ref(false)
+let toastTimer: number
 const frames = shallowRef<Game[]>([])
 // 回放期间允许临时进入沙盘。保留原帧和游标，只有当前显示回放时才锁定棋盘。
 const inReplay = computed(() => frames.value.length > 0)
@@ -34,8 +39,220 @@ const shown = computed(() => reviewing.value ? frame.value! : game.value)
 const canReview = computed(() => !!current(live.value).end &&
   !trial.value && !playing.value && !reviewing.value)
 const selected = computed(() => reviewing.value ? null : session.value.selected)
-const targets = computed(() => selected.value === null ? [] :
-  legalMoves(game.value, selected.value).map(step => step.to))
+const targets = computed(() => selected.value === null ? undefined : moveHints(game.value, selected.value))
+
+// 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
+const active = ref(false)
+const now = ref(Date.now())
+const clock = ref(newClock(0,false,now.value))
+const real = computed(()=>current(live.value))
+const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
+const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.sandbox)
+const waiting = computed(()=>clock.value.since === null && !real.value.end)
+const prefs = ref(readSettings(null))
+const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效' }
+const warning = ref('')
+const message = ref('')
+let messageTimer: number
+function tell(text:string) {
+  message.value = text
+  clearTimeout(messageTimer)
+  messageTimer = window.setTimeout(()=>message.value='',3000)
+}
+function store(key:string, value:string|null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key,value)
+    return true
+  } catch {
+    warning.value = '本地存储不可用，进度或设置可能无法保存'
+    return false
+  }
+}
+function save() {
+  if (!active.value) return
+  if (real.value.end) store(saveKey,null)
+  else store(saveKey,snapshot(live.value,clock.value,flipped.value))
+}
+let previous: ReturnType<typeof restore> | undefined
+const summary = ref('')
+function remember(data:ReturnType<typeof restore>) {
+  previous = data
+  summary.value = (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
+    labels[current(data.session).turn] + '行棋'
+}
+const dialogs = {
+  menu:'对局菜单', preferences:'辅助设置', pause:'已暂停', resign:'确认认输', draw:'求和',
+  swap:'换边开局', restart:'重新开局', load:'继续上一局？', discard:'放弃上一局？', leave:'返回首页'
+}
+type Panel = keyof typeof dialogs
+const panel = ref<Panel>()
+const sheet = ref<HTMLDialogElement>()
+function show(kind?:Panel) {
+  panel.value = kind
+  if (!kind) { sheet.value?.close(); return }
+  cancel()
+  nextTick(()=>{ if (panel.value && !sheet.value?.open) sheet.value?.showModal() })
+}
+function changeOption(key:keyof Settings) {
+  prefs.value[key] = !prefs.value[key]
+  if (!prefs.value.sound) cancelPendingPlaces()
+  store(settingsKey,JSON.stringify(prefs.value))
+}
+function clearBoardUI() {
+  show()
+  cancel()
+  cancelPendingPlaces()
+  overlay.value?.close()
+  playing.value = false
+  message.value = ''
+  trial.value = undefined
+  frames.value = []
+  cursor.value = 0
+}
+function enter(data: ReturnType<typeof restore>) {
+  clearBoardUI()
+  previous = undefined
+  summary.value = ''
+  live.value = data.session
+  clock.value = data.clock
+  flipped.value = data.flipped
+  now.value = Date.now()
+  resume(clock.value, now.value)
+  active.value = true
+  if (tick()) save()
+}
+let pending: [number,boolean] = [0,false]
+function start(preset:number, black:boolean) {
+  pending = [preset,black]
+  if (previous) show('discard')
+  else fresh(preset,black)
+}
+function fresh(preset:number, black:boolean) {
+  warning.value = ''
+  enter({session:createSession(),clock:newClock(preset,black,Date.now()),flipped:black})
+}
+function continueLast() { if (previous) enter(previous) }
+function home() {
+  if (!real.value.end) {
+    if (!waiting.value && !tick()) return
+    pause(clock.value,now.value)
+    save()
+    remember({session:{...live.value,selected:null,needsSelection:false},clock:clock.value,flipped:flipped.value})
+  }
+  clearBoardUI()
+  active.value = false
+}
+// 暂停、求和和认输都指向正式对局。确认框保持走表，只有明确暂停才停表。
+function pauseMatch() {
+  if (!tick() || trial.value || inReplay.value) return
+  pause(clock.value,now.value)
+  save()
+  show('pause')
+}
+function unpause() {
+  resume(clock.value,Date.now())
+  show()
+  tick()
+  save()
+}
+function decide(reason:'agreement'|'resign'|'step-time'|'game-time') {
+  const g = real.value
+  if (g.end) return
+  clearBoardUI()
+  live.value.selected = null
+  pause(clock.value,now.value)
+  live.value.history[live.value.history.length-1] = {
+    ...g, end:reason, winner:reason==='agreement' ? undefined : opposite(g.turn)
+  }
+  save()
+  nextTick(finish)
+}
+function confirm() {
+  const action = panel.value
+  if (action === 'discard') return fresh(...pending)
+  if (action === 'leave') return home()
+  if (!tick()) return
+  if (action==='resign') decide('resign')
+  if (action==='draw') decide('agreement')
+  if (action==='restart' || action==='swap')
+    fresh(clock.value.preset,action==='swap' ? !flipped.value : flipped.value)
+}
+function requestReset() {
+  if (trial.value) {
+    if (!beforeAction() || !trial.value) return
+    cancel()
+    cancelPendingPlaces()
+    trial.value = sandbox(trial.value.history[0]!)
+  } else if (real.value.end) fresh(clock.value.preset,flipped.value)
+  else show('restart')
+}
+
+// 定时器只负责重画。后台恢复、每个会改局面的动作，都用实际时间再次检查。
+function tick() {
+  if (!active.value || real.value.end) return false
+  now.value = Date.now()
+  if (time.value.expired) { decide(time.value.expired); return false }
+  if (trial.value && mustReturn(real.value.turn,mine.value,time.value.remaining)) {
+    cancel()
+    cancelPendingPlaces()
+    trial.value = undefined
+    show()
+    tell('实战剩余 ≤ ' + returnSeconds + ' 秒，已自动退出沙盘')
+    return false
+  }
+  return !waiting.value
+}
+function beforeAction() {
+  return active.value && !panel.value && (inReplay.value || tick())
+}
+function back() {
+  if (panel.value === 'pause') { unpause(); return }
+  if (panel.value) { show(); return }
+  if (!active.value) return false
+  if (overlay.value?.open) returnToBoard()
+  else if (playing.value) finish()
+  else if (trial.value) toggleTrial()
+  else if (reviewing.value) exitReplay()
+  else if (real.value.end) home()
+  else show('leave')
+}
+function keydown(event:KeyboardEvent) {
+  if (event.key === 'Escape' && !event.defaultPrevented && !playing.value && !sheet.value?.open && !overlay.value?.open) {
+    event.preventDefault()
+    back()
+  }
+}
+function nativeBack(event:Event) {
+  if (back()!==false) event.preventDefault()
+}
+function reconcile() { if (active.value) { tick(); save() } }
+let interval: number
+onMounted(()=>{
+  try {
+    prefs.value = readSettings(localStorage.getItem(settingsKey))
+    const raw = localStorage.getItem(saveKey)
+    if (raw) {
+      try { remember(restore(raw)); show('load') }
+      catch { warning.value='旧棋谱无法恢复，请另开新局。' }
+    }
+  } catch { warning.value='本地存储不可用，无法读取进度。' }
+  interval = window.setInterval(()=>{ if (active.value && !waiting.value && !real.value.end) tick() },150)
+  document.addEventListener('visibilitychange',reconcile)
+  window.addEventListener('pageshow',reconcile)
+  window.addEventListener('pagehide',reconcile)
+  window.addEventListener('keydown',keydown)
+  window.addEventListener('chess-back',nativeBack)
+})
+onUnmounted(()=>{
+  clearInterval(interval)
+  clearTimeout(messageTimer)
+  document.removeEventListener('visibilitychange',reconcile)
+  window.removeEventListener('pageshow',reconcile)
+  window.removeEventListener('pagehide',reconcile)
+  window.removeEventListener('keydown',keydown)
+  window.removeEventListener('chess-back',nativeBack)
+})
 
 // 支招只传一份副本。用户改变局面或离开模式时销毁旧任务，杜绝过期建议。
 const advice = shallowRef<Step>()
@@ -49,11 +266,12 @@ function cancel() {
   worker = undefined
   advice.value = undefined
   thinking.value = failed.value = false
+  clearTimeout(toastTimer)
   illegal.value = false
 }
 onUnmounted(cancel)
 function requestAdvice() {
-  if (reviewing.value || playing.value || !canSuggest(game.value,mine.value)) return
+  if (!beforeAction() || reviewing.value || playing.value || !canSuggest(game.value,mine.value)) return
   const stop = advice.value || thinking.value
   cancel()
   if (stop) return
@@ -75,28 +293,36 @@ function requestAdvice() {
   } catch { fail() }
 }
 function toggleTrial() {
-  if (playing.value || (!trial.value && shown.value.end)) return
+  if (!beforeAction() || playing.value || (!trial.value && (!allowTrial.value || shown.value.end))) return
+  if (!inReplay.value && !trial.value && mustReturn(real.value.turn,mine.value,time.value.remaining)) {
+    tell('实战剩余 ≤ ' + returnSeconds + ' 秒，请先走棋')
+    return
+  }
   cancel()
   cancelPendingPlaces()
   // 沙盘沿用入口视角，整个推演过程都不能切换执棋方。
   trial.value = trial.value ? undefined : sandbox(shown.value)
 }
 function flip() {
-  if (playing.value || trial.value || reviewing.value || game.value.end) return
+  if (!beforeAction() || playing.value || trial.value || reviewing.value || game.value.end) return
   cancel()
   flipped.value = !flipped.value
+  save()
 }
 function review() {
   if (!canReview.value) return
   cancelPendingPlaces()
   cancel()
   cursor.value = 0
-  frames.value = replay(stepsOf(live.value.history))
+  const list = replay(stepsOf(live.value.history))
+  // 超时、认输或协议和棋不会增加着法，最后一帧仍须锁定。
+  if (!list.at(-1)!.end) list[list.length-1] = real.value
+  frames.value = list
 }
 
 // 实战、沙盘和回放共用落子时机。关闭动画时立即发声。
 function playLanding() {
-  playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
+  if (prefs.value.sound) playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
 }
 // 仅用户实际切换了一手时发声，进出回放和沙盘均不算走棋。
 function stepReplay(delta: -1 | 1) {
@@ -104,7 +330,7 @@ function stepReplay(delta: -1 | 1) {
   if (!reviewing.value || !frames.value[next]) return
   cursor.value = next
   if (delta === 1) playLanding()
-  else playPiece('undo')
+  else if (prefs.value.sound) playPiece('undo')
 }
 function exitReplay() {
   cancelPendingPlaces()
@@ -136,37 +362,43 @@ const hint = computed(() => {
   if (thinking.value) return '正在计算推荐走法…'
   if (failed.value) return '未能取得建议，请重试。'
   if (g.checked) return '将军！' + labels[g.turn] + '必须先应将。'
-  if (illegal.value) return '这一步不合法，请另选落点。'
   if (session.value.needsSelection) return '请先选择' + labels[g.turn] + '棋子。'
   const piece = g.pieces.find(p => p.at === selected.value)
-  if (piece) return '已选「' + piece.name + '」 · ' + (targets.value.length ? targets.value.length + ' 个合法落点' : '无合法落点')
+  if (piece) return '已选「' + piece.name + '」 · ' + (targets.value?.size ? targets.value.size + ' 个合法落点' : '无合法落点')
   return (trial.value ? '' : '我执' + (flipped.value ? '黑' : '红') + ' · ') + '请点选' + labels[g.turn] + '棋子'
 })
 
 function handlePoint(at: number) {
-  if (playing.value || reviewing.value) return
+  if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
+  message.value = ''
   const result = choose(session.value, at)
-  illegal.value = result === 'illegal'
-  if (illegal.value || result === 'ignored') return
+  if (result === 'illegal') {
+    illegal.value = true
+    toastTimer = window.setTimeout(() => { illegal.value = false }, 1600)
+    return
+  }
+  if (result === 'ignored') return
   if (result !== 'moved') {
-    playPiece(result === 'selected' ? 'lift' : 'place')
+    if (prefs.value.sound) playPiece(result === 'selected' ? 'lift' : 'place')
     return
   }
   playLanding()
   if (trial.value) return
+  completeTurn(clock.value,now.value)
+  save()
   if (game.value.end === 'checkmate') playing.value = true
   else if (game.value.end) nextTick(finish)
 }
 function handleUndo() {
+  if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
-  if (!playing.value && !reviewing.value && undo(session.value)) playPiece('undo')
-}
-function reset() {
-  cancel()
-  cancelPendingPlaces()
-  if (trial.value) trial.value = sandbox(trial.value.history[0]!)
-  else live.value = createSession()
+  if (!undo(session.value)) return
+  if (!trial.value) {
+    takeBack(clock.value,now.value)
+    save()
+  }
+  if (prefs.value.sound) playPiece('undo')
 }
 function finish() {
   playing.value = false
@@ -178,11 +410,25 @@ function returnToBoard() {
 </script>
 
 <template>
-  <main :class="{ simulation: trial }">
+  <HomeScreen v-if="!active" :summary="summary" :warning="warning"
+    @start="start" @resume="continueLast" @settings="show('preferences')" />
+  <main v-else :class="{ simulation: trial }">
     <header>
-      <span class="stamp">{{ trial ? '演' : '弈' }}</span>
-      <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : '中国象棋' }}</h1>
-      <small>v2.12.4</small>
+      <div class="heading">
+        <button v-if="!trial && !reviewing" class="menu-link" aria-label="对局菜单" :disabled="playing" @click="show('menu')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+        </button>
+        <span v-else class="stamp">{{trial?'演':'弈'}}</span>
+        <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : '中国象棋' }}</h1>
+        <button v-if="!trial && !real.end" class="pause" @click="pauseMatch">暂停</button>
+        <button v-else-if="!trial && !reviewing" class="pause" @click="home">首页</button>
+        <small v-else>{{ inReplay ? '本局' : '实战' }}</small>
+      </div>
+      <div v-if="!inReplay" class="clocks" :class="{ urgent:!real.end && time.remaining<=returnSeconds*1000 }">
+        <div class="red" :class="{running:real.turn==='red' && !real.end}"><span>红方</span><b>{{formatTime(time.red)}}</b></div>
+        <div class="step"><span>{{trial ? '实战' : !steps && !clock.legacy ? '首手' : '步时'}}</span><b>{{formatTime(time.step)}}</b></div>
+        <div class="black" :class="{running:real.turn==='black' && !real.end}"><span>黑方</span><b>{{formatTime(time.black)}}</b></div>
+      </div>
     </header>
     <div v-if="reviewing" class="status replay-status" aria-live="polite">
       <strong v-if="played" :class="played.side">第 {{ cursor }} 手 · {{ played.text }}</strong>
@@ -197,31 +443,35 @@ function returnToBoard() {
     </div>
     <div class="playfield">
       <div class="stage">
-        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice ? [] : targets"
+        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? undefined : targets"
+          :show-lights="prefs.lights" :show-recent="prefs.recent"
           :flipped="flipped" :advice="advice" :playing="playing || reviewing" @choose="handlePoint">
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
+        <span v-if="illegal" class="toast" role="status">{{ shown.checked ? '这一步不合法，请先解将' : '这一步不合法，请另选落点' }}</span>
         <Finale v-if="playing" @done="finish" />
       </div>
     </div>
     <div class="info">
-      <p role="status" :class="{ warning: !reviewing && shown.checked && !shown.end }">{{ hint }}</p>
-      <p v-if="reviewing">{{ shown.end ? '可退回上一步进入沙盘' : '可从当前局面进入沙盘推演' }}</p>
+      <p role="status" :class="{ warning: !!message || (!reviewing && shown.checked && !shown.end) }">{{ message || hint }}</p>
+      <p v-if="warning" role="alert">{{ warning }}</p>
+      <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
+      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>走后可能被吃</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
-      <p v-else-if="trial">沙盘模拟中，走子不计入实战。</p>
+      <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
-      <p v-else class="legend"><span>己方受威胁</span><span>对方可吃</span><span>可走</span></p>
+      <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span></p>
     </div>
     <div v-if="reviewing" class="actions review">
       <button :disabled="cursor === 0" @click="stepReplay(-1)">上一步</button>
       <button :disabled="cursor === steps" @click="stepReplay(1)">下一步</button>
-      <button class="primary" :disabled="!!shown.end" @click="toggleTrial">沙盘</button>
+      <button class="primary" :disabled="!allowTrial || !!shown.end" @click="toggleTrial">沙盘</button>
       <button @click="exitReplay">退出回放</button>
     </div>
-    <BoardActions v-else :trial="!!trial" :locked="playing" :ended="!!game.end"
+    <BoardActions v-else :allow-trial="allowTrial" :trial="!!trial" :locked="playing" :ended="!!game.end"
       :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"
       :suggesting="thinking || !!advice" :flipped="flipped"
-      @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="reset" />
+      @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="requestReset" />
   </main>
   <dialog ref="overlay" aria-label="对局结果" @cancel.prevent="returnToBoard">
     <section v-if="game.end" :class="game.winner">
@@ -230,8 +480,64 @@ function returnToBoard() {
       <p>{{ endings[game.end] }} · 共 {{ steps }} 步</p>
       <div class="results">
         <button @click="returnToBoard">返回棋盘</button>
-        <button class="primary" @click="returnToBoard(); reset()">再来一局</button>
+        <button class="primary" @click="requestReset()">再来一局</button>
       </div>
+      <button class="result-home" @click="home">返回首页</button>
     </section>
+  </dialog>
+  <!-- 一个原生模态窗口承载操作和确认，避免同时点到棋盘。 -->
+  <dialog class="sheet" ref="sheet" aria-labelledby="sheet-title" @cancel.prevent="back">
+    <template v-if="panel">
+      <h2 id="sheet-title">{{ dialogs[panel] }}</h2>
+      <p class="menu-time" v-if="active && !real.end && !waiting">
+        {{ labels[real.turn] }}计时中 · 剩余 {{formatTime(time.remaining)}}
+      </p>
+      <template v-if="panel==='menu'">
+        <div class="menu-items">
+          <template v-if="!real.end">
+            <button @click="pauseMatch">暂停</button>
+            <button @click="show('swap')">换边开局</button>
+            <button @click="show('draw')">求和</button>
+            <button @click="show('resign')">认输</button>
+          </template>
+          <button @click="show('preferences')">辅助设置</button>
+          <button @click="real.end ? home() : show('leave')">返回首页</button>
+        </div>
+        <button class="primary wide" @click="show()">返回棋盘</button>
+      </template>
+      <template v-else-if="panel==='preferences'">
+        <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
+          :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
+        <button class="primary wide" @click="show()">完成</button>
+      </template>
+      <template v-else-if="panel==='load'">
+        <p>{{ summary }}</p>
+        <p>{{ previous?.clock.since === null ? '已保存，继续后开始计时。' : '离开期间继续计时，恢复时核对剩余时间。' }}</p>
+        <div class="results">
+          <button @click="show()">先回首页</button>
+          <button class="primary" @click="continueLast">继续对局</button>
+        </div>
+      </template>
+      <template v-else-if="panel==='pause'">
+        <p>双方已停表，轮到{{ labels[real.turn] }}。</p>
+        <div class="results">
+          <button @click="home">保存并退出</button>
+          <button class="primary" @click="unpause">继续对局</button>
+        </div>
+      </template>
+      <template v-else>
+        <p v-if="panel==='resign'">{{labels[real.turn]}}认输，{{labels[opposite(real.turn)]}}获胜。确认结束本局？</p>
+        <p v-if="panel==='draw'">{{labels[real.turn]}}提议和棋，请{{labels[opposite(real.turn)]}}确认。</p>
+        <p v-if="panel==='leave'">保存当前局面并暂停计时，下次可继续对局。</p>
+        <p v-if="panel==='swap'">下一局下方执{{flipped?'红':'黑'}}，仍由红方先行。当前对局将被替换。</p>
+        <p v-if="panel==='restart'">保留视角和时限，清空棋谱，双方重新计时。</p>
+        <p v-if="panel==='discard'">新局会替换已保存的上一局，原棋谱将无法恢复。</p>
+        <div class="results">
+          <button @click="show()">{{ panel==='draw' ? '拒绝' : '取消' }}</button>
+          <button class="primary" @click="confirm">{{panel==='draw'?'同意和棋':panel==='leave'?'保存并退出':panel==='discard'?'放弃并开局':'确认'}}</button>
+        </div>
+      </template>
+      <p v-if="warning" role="alert">{{warning}}</p>
+    </template>
   </dialog>
 </template>

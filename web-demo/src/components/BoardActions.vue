@@ -1,7 +1,7 @@
 <!-- 本地对局与沙盘的操作区。按钮只发送意图，棋局和引擎状态统一由 App 管理。 -->
 <script setup lang="ts">
 defineProps<{
-  trial: boolean; locked: boolean; ended: boolean; undoable: boolean
+  trial: boolean; allowTrial: boolean; locked: boolean; ended: boolean; undoable: boolean
   canAdvise: boolean; suggesting: boolean; flipped: boolean
 }>()
 defineEmits<{ trial: []; undo: []; suggest: []; flip: []; reset: [] }>()
@@ -9,7 +9,7 @@ defineEmits<{ trial: []; undo: []; suggest: []; flip: []; reset: [] }>()
 
 <template>
   <div class="actions tools" role="group" aria-label="棋局操作">
-    <button :disabled="locked || (ended && !trial)" :aria-pressed="trial" @click="$emit('trial')">
+    <button :disabled="locked || (!trial && (ended || !allowTrial))" :title="allowTrial ? undefined : '闪电棋禁用沙盘'" :aria-pressed="trial" @click="$emit('trial')">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="3" y="3" width="18" height="18" rx="3"/>
         <path d="M3 9h18M3 15h12M9 3v18M15 3v12"/><circle cx="15" cy="15" r="3" fill="currentColor"/>

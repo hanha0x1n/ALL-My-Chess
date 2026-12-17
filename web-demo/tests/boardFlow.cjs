@@ -1,4 +1,4 @@
-// v2.12.2 的浏览器回归。读取已构建的 dist 或从 APK 提取的网页目录。
+// v3 同机对局的棋盘回归。读取已构建的 dist 或从 APK 提取的网页目录。
 // 依赖本机 Edge 和 Playwright。运行方式见阅读指南和项目测试记录。
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -70,6 +70,7 @@ async function sequence(browser, url, touch) {
   page.on('pageerror',e => errors.push(e.message))
   page.setDefaultTimeout(7000)
   await page.goto(url)
+  await page.getByRole('button',{name:'开始对局'}).click()
   await page.locator('.token').first().waitFor()
   const hit = loc => touch ? loc.tap() : loc.click()
   const at = n => hit(page.locator('[data-at="'+n+'"]'))
@@ -88,8 +89,8 @@ async function sequence(browser, url, touch) {
   const initial = await check(0,32,null,red)
   // 提示只允许下方一侧。真实测量演示在起点、终点与快速返回处的位置。
   assert.equal(await page.locator('.tools button').count(),5)
-  assert.equal(await page.locator('.danger').count(),2)
-  assert.equal(await page.locator('.opportunity').count(),2)
+  assert.equal(await page.locator('.danger').count(),0)
+  assert.equal(await page.locator('.opportunity').count(),0)
   async function advice() {
     await hit(button('支招'))
     await page.locator('.route').waitFor({timeout:10000})
@@ -168,6 +169,7 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await palette(),normal)
   assert.deepEqual(await check(1,32,1,black),saved)
   await hit(button('重来'))
+  await hit(button('确认'))
   // 计算中翻转，旧结果不能覆盖当前视角。
   await hit(button('支招'))
   await hit(button('翻转'))
@@ -196,7 +198,9 @@ async function sequence(browser, url, touch) {
   await check(1,32,0,black)
   await at(67)
   await check(1,32,0,black)
-  assert.match(await page.locator('.info').innerText(), /不合法/)
+  assert.equal(await page.locator('.legal[data-at="67"]').count(),0)
+  assert.match(await page.locator('.toast').innerText(), /不合法/)
+  await page.locator('.toast').waitFor({state:'hidden',timeout:3500})
   await at(25)
   assert.equal(await page.locator('.legal.capture[data-at="88"]').count(),1)
   assert(await page.locator('.legal:not(.capture)').count()>0)
@@ -216,12 +220,18 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(0,32,null,red),initial)
   assert(await button('悔棋').isDisabled())
 
-  // 选炮后检查绿色目标。悬停不得遮掉红绿灯，也不能出现黄色伪元素。
+  // 有根的黑马可以隔炮吃，但不亮绿灯。再让两个无根兵卒正面相遇。
   await at(64)
-  await check(0,32,64,red)
-  const target = page.locator('.legal.capture[data-at="1"]')
-  const lamp = page.locator('.opportunity[data-piece-id="1"] .light')
+  assert.equal(await page.locator('.legal:not(.risky)[data-at="67"]').count(),1)
+  assert.equal(await page.locator('.legal.risky.capture[data-at="1"]').count(),1)
+  assert.equal(await page.locator('.light').count(),0)
+  await at(64)
+  for (const n of [56,47,29,38,47]) await at(n)
+  await check(2,32,47,red)
+  const target = page.locator('.legal.capture[data-at="38"]')
+  const lamp = page.locator('.opportunity[data-piece-id="12"] .light')
   assert(await lamp.isVisible())
+  assert.equal(await page.locator('.danger').count(),1)
   const lighting = () => lamp.evaluate(el=>getComputedStyle(el).boxShadow)
   const before = await lighting()
   assert.notEqual(before,'none')
@@ -229,7 +239,9 @@ async function sequence(browser, url, touch) {
   assert.equal(await target.evaluate(el=>getComputedStyle(el,'::after').content),'none')
   assert.equal(await lighting(),before)
   await page.screenshot({path:path.join(out,touch?'lights-touch.png':'lights-hover.png')})
-  await at(64)
+  await at(47)
+  await hit(button('悔棋')); await hit(button('悔棋'))
+  assert.deepEqual(await read(page),initial)
   // 不等待棋子落地，快速交替移动，再从有选子的局面重开。
   for (const n of [54,45,27,36,56,47,29,38,58,49,31,40,60,51,33,42,62,53,35,44,82,65,1,20]) await at(n)
   await check(12,32,null,red)
@@ -322,9 +334,10 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(3,31,null,black),checked)
   assert.match(await page.locator('.info').innerText(),/应将/)
   await hit(button('重来'))
+  await hit(button('确认'))
   // 两轮同形直接和棋。退出回放不能解除终局。
   for (let i=0;i<2;i++) for (const n of [64,67,19,22,67,64,22,19]) await at(n)
-  assert.equal(await page.locator('dialog h2').innerText(),'和棋')
+  assert.equal(await page.locator('dialog[open] h2').innerText(),'和棋')
   await hit(button('返回棋盘'))
   await hit(button('本局回放'))
   await hit(button('退出回放'))
@@ -363,7 +376,7 @@ async function sequence(browser, url, touch) {
   for (const [line,side] of [[[64,67,27,36,67,31,35,44,70,52,29,38,52,49],'红方获胜'],[[54,45,19,22,62,53,22,58,56,47,25,43,60,51,43,40],'黑方获胜']]) {
     for (const n of line) await at(n)
     await hit(page.locator('.finale'))
-    assert.equal(await page.locator('dialog h2').innerText(),side)
+    assert.equal(await page.locator('dialog[open] h2').innerText(),side)
     await hit(button('返回棋盘'))
     await check(line.length/2,31,null,side)
     assert(await button('悔棋').isDisabled())
@@ -400,6 +413,7 @@ async function run() {
     const errors = []
     page.on('pageerror',e => errors.push(e.message))
     await page.goto(url)
+    await page.getByRole('button',{name:'开始对局'}).click()
     await page.locator('.token').first().waitFor()
     await page.evaluate(() => document.fonts.ready)
     for (const [width,height] of sizes) {

@@ -1,5 +1,5 @@
 // 局内棋谱保存每手的起终点。重新播放时从开局重新执行规则，不信任外部胜负和吃子信息。
-// 重放独立生成历史，不会更改正在进行的棋局。跨进程持久化属于后续对局阶段。
+// 重放独立生成历史，不会更改正在进行的棋局。本地续局由 localMatch.ts 校验并调用本文件。
 import { move, start, type Game } from './game.ts'
 import type { Step } from './rules/movement.ts'
 

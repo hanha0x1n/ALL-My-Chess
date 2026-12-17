@@ -183,8 +183,75 @@ main.simulation .actions.tools {
 .info .legend {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 12px}
 .legend span {display:inline-flex;align-items:center;gap:5px}
 .legend span::before {content:'';width:9px;height:9px;border-radius:50%;background:#d33427}
-.legend span:nth-child(2)::before {background:#12954a}
-.legend span:nth-child(3)::before {background:#265080}
+.legend span + span::before, .legend .safe::before {background:#087944}
+.legend .safe + span::before {background:#c52b1b}
+.toast {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:8;
+  pointer-events:none; white-space:nowrap; border-radius:24px; padding:9px 16px;
+  background:#152d28ed; color:#fffaf0; font-size:14px; box-shadow:0 3px 12px #162b2340;
+}
 @media(min-width:560px) and (orientation:landscape) {
   .info .legend {justify-content:start;font-size:12px;column-gap:9px}
+}
+
+/* v3 真实对局的双钟与操作面板。横屏放在棋盘侧边，竖屏放在棋盘上方。 */
+header { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; justify-content:stretch }
+.heading,.clocks {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.heading h1 {font-size:clamp(25px,3vw,33px)}
+.heading small {font-size:13px}
+.menu-link,.pause {padding:7px 9px;background:#fffaf0b8;font-size:14px}
+.menu-link svg {width:20px;height:20px;stroke:currentColor;stroke-width:2}
+.clocks {padding:4px;background:#fdf8eadb;border:1px solid #244f432b;border-radius:11px;font-variant-numeric:tabular-nums}
+.clocks div {flex:1;text-align:center;display:grid;line-height:1.25;border-radius:7px;padding:4px 0;gap:1px}
+.clocks span {font-size:12px}
+.clocks b {font:600 18px/1.15 Arial,sans-serif}
+.clocks .red {color:#a43223}
+.clocks .black {color:#1c3333}
+.clocks .red.running {background:#a43223;color:#fff}
+.clocks .black.running {background:#203734;color:#fff}
+.clocks .step {color:#465f52}
+.clocks.urgent .step {background:#f9d6b7;color:#901902}
+.sheet {width:min(365px,92vw);padding:22px;overflow:auto;max-height:92svh}
+.sheet h2 {font-size:27px;margin:0 0 14px}
+.sheet p {font-size:15px;margin:5px 0}
+.sheet .menu-time {font-variant-numeric:tabular-nums;color:#94381e;margin:0 0 10px;font-size:14px}
+button {-webkit-tap-highlight-color:transparent}
+.sheet .results button {flex:1;padding:12px 1px}
+.sheet .wide {width:100%;margin-top:14px}
+.menu-items {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.result-home {display:inline-flex;padding:8px 14px;margin-top:12px;background:transparent;color:inherit;border-color:currentColor}
+.setting {background:transparent;border:none;border-bottom:1px solid #25473622;border-radius:0;justify-content:space-between;width:100%;padding-block:15px}
+.setting i {width:40px;height:23px;display:flex;align-items:center;padding:3px;border-radius:20px;background:#787b72}
+.setting i::before {content:'';background:#fff;width:17px;height:17px;border-radius:50%}
+.setting[aria-checked=true] i {background:var(--ink);justify-content:end}
+[role=alert] {color:#98261c}
+@media (orientation:portrait),(max-width:559px) {
+ main {width:min(100%,590px,max(272px,calc((var(--room) - 325px)*.9)));row-gap:9px}
+ header {gap:6px}
+ .heading {padding-inline:6px}
+ .clocks div {display:flex;align-items:center;justify-content:center;gap:5px}
+ .clocks b {font-size:16px}
+}
+@media (orientation:portrait) and (max-height:740px) {
+ main {width:min(100%,max(270px,calc((var(--room) - 268px)*.9)));row-gap:6px}
+ header {gap:4px}
+ .heading h1 {font-size:24px}
+ .menu-link,.pause {padding:5px 8px}
+ .clocks {padding:2px}
+ .info {padding:5px}
+}
+@media (min-width:560px) and (orientation:landscape) and (max-height:480px) {
+ main {row-gap:6px}
+ header {gap:5px}
+ .clocks div {padding:2px 0}
+ .clocks b {font-size:16px}
+ .status {padding:6px 1px}
+ .info p + p {margin-top:2px;font-size:12px}
+ .actions {gap:6px}
+ .actions button {padding:7px 3px}
+ dialog section {padding-block:12px}
+ dialog h2 {margin:2px 0}
+ .sheet {padding:12px 18px}
+ .menu-items button,.setting,.sheet .wide {padding-block:7px}
+ .sheet h2 {margin:0 0 6px;font-size:22px}
 }
