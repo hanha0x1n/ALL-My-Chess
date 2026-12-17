@@ -139,7 +139,7 @@ export interface Feedback {
   check?: 'again'|'check'
 }
 
-// ply 为正式着数。沙盘没有正式开局身份，重放时只读取游标以前的棋步。
+// ply 为正式着数。从初始局面推演时也可命中开局词，重放只读取游标以前的棋步。
 export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedback {
   const hits=new Set<Cue>()
   const step=g.last!
@@ -183,9 +183,10 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
         if (cue && pairCue(before.pieces,priorActor,x,y)!==cue) hits.add(cue)
       }
     }
-    // 闪击按新增攻击者的身份计数，允许两子同攻一个目标。
+    // 闪击只计新出现的单向攻击。解将后恢复的旧攻击线和双方能当场互吃的关系均排除。
     const newAttackers=new Set<number>()
     for (const target of targets) {
+      const previousLines=attackers(before.pieces,target.at,before.turn)
       const pinThreats=new Set<number>()
       let created=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
@@ -194,7 +195,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
         const old=before.pieces.find(p=>p.id===a.id)!
         if (captureInfo(before.pieces,old.at,target.at)) continue
         if (allowPin && canWinTarget(a,target,info.replies.length)) pinThreats.add(a.id)
-        if (a.kind!=='general') newAttackers.add(a.id)
+        if (a.kind!=='general' && !previousLines.some(p=>p.id===a.id) &&
+            !captureInfo(g.pieces,target.at,a.at)) newAttackers.add(a.id)
         created=true
       }
       if (!created) continue

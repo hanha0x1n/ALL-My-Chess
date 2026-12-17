@@ -10,6 +10,7 @@ $voice.Voice=$token
 $voice.Rate=1
 # 用同音字固定象棋读音，文字显示仍用棋名。
 $lines=[ordered]@{
+  chat0='请多指教'; chat1='快点吧'; chat2='好棋'; chat3='稍等一下'
   take='吃'; rook='吃居'; check='将军'; again='再江'
   center='当头炮'; fairy='仙人指路'; fork='捉双'; skewer='串打'; reveal='闪击'
   knight='起马局'; bishop='飞象局'

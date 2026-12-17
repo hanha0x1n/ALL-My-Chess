@@ -2,13 +2,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
+import FriendLobby from './components/FriendLobby.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
 import MateScene from './components/MateScene.vue'
-import { analyse, voiceCue, words, type Feedback } from './tactics'
-import { setMusic, speak, stopVoice } from './matchAudio'
+import { words, type Feedback } from './tactics'
+import { setMusic, announceStep, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
@@ -44,6 +45,7 @@ const selected = computed(() => reviewing.value ? null : session.value.selected)
 const targets = computed(() => selected.value === null ? undefined : moveHints(game.value, selected.value))
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
+const friends = ref(false)
 const active = ref(false)
 const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
@@ -53,7 +55,7 @@ const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.s
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐' }
-// 每次成功落子只分析一次。回放传入当前游标，沙盘不触发正式开局播报。
+// 每次成功落子只分析一次。回放传入当前游标，沙盘保留入口前一手以判断再将。
 const notice=shallowRef<Feedback>()
 let noticeTimer:number
 function hideNotice() {
@@ -66,13 +68,11 @@ function silence() {
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const before=history[at-1], after=history[at]
-  if (!before || !after?.last) return
-  const result=analyse(before,after,simulated ? 0 : at,history[at-2])
-  speak(voiceCue(result,prefs.value.voice))
-  if (!result.main) return
+  const prior=simulated ? (inReplay.value ? frames.value[cursor.value-1] : live.value.history.at(-2)) : undefined
+  const result=announceStep(history,at,prefs.value.voice,prior)
+  if (!result?.main) return
   notice.value=result
-  if (after.end!=='checkmate' || simulated || reviewing.value)
+  if (history[at]?.end!=='checkmate' || simulated || reviewing.value)
     noticeTimer=window.setTimeout(hideNotice,1350)
 }
 function musicState() {
@@ -240,6 +240,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
+  if (friends.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -464,7 +465,8 @@ function returnToBoard() {
 </script>
 
 <template>
-  <HomeScreen v-if="!active" :summary="summary" :warning="warning"
+  <FriendLobby v-if="friends" :prefs="prefs" @back="friends=false" />
+  <HomeScreen v-else-if="!active" @friends="friends=true" :summary="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
