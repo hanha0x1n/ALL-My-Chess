@@ -44,7 +44,7 @@ async function sequence(browser,url,touch){
   await click('完成')
   await page.reload()
   await click('设置')
-  assert.equal(await page.locator('[role=switch][aria-checked=false]').count(),4)
+  assert.equal(await page.locator('[role=switch][aria-checked=false]').count(),5)
   await click('完成')
   await click('黑方')
   await hit(page.locator('.choices button').filter({hasText:'快棋'}))

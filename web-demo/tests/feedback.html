@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- 仅供开发服务器复核多杀法与播放器降级，不打入首页或安装包。 -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="app"></div>
+<script type="module">
+import { createApp,h,ref } from 'vue'
+import '../src/style.css'
+import ChessBoard from '../src/components/ChessBoard.vue'
+import MateScene from '../src/components/MateScene.vue'
+import { analyse } from '../src/tactics.ts'
+import { samples,framesFor } from './feedbackCases.ts'
+
+const games=samples.filter(s=>framesFor(s).at(-1).end==='checkmate')
+const shown=ref(null)
+const completed=ref(0)
+function play(sample){
+  const history=framesFor(sample)
+  const game=history.at(-1)
+  const result=analyse(history.at(-2),game,history.length-1)
+  shown.value={game,result}
+}
+createApp({setup:()=>()=>h('div',{style:'width:min(94vw,650px);position:relative'},shown.value ? [
+  h(ChessBoard,{game:shown.value.game,selected:null,playing:true}),
+  h(MateScene,{matches:shown.value.result.mates,onDone:()=>{completed.value++;shown.value=null}})
+] : [h('output',completed.value),...games.map(s=>h('button',{onClick:()=>play(s)},s.name))])}).mount('#app')
+</script>

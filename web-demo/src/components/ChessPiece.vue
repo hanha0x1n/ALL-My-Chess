@@ -28,7 +28,7 @@ function pieceTransform(at: number) {
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
     <span v-if="!atlas" class="disc lettering">{{ piece.name }}</span>
-    <span v-else class="disc" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
+    <span v-else class="disc" :data-label="piece.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
   </div>
 </template>
 

@@ -18,7 +18,7 @@ const oldPresets = [
   { name:'快棋', minutes:5, seconds:30 },
   { name:'闪电棋', minutes:1, seconds:10 },
 ] as const
-export const settings = { legal:true, lights:true, recent:true, sound:true }
+export const settings = { legal:true, lights:true, recent:true, sound:true, voice:true, music:false, jade:false }
 export type Settings = typeof settings
 export const saveKey = 'xiangqi.local.v3'
 export const settingsKey = 'xiangqi.preferences.v3'

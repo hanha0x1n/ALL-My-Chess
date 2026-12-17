@@ -43,3 +43,9 @@ export function opening(): Piece[] {
   }
   return pieces
 }
+
+// 只比较交换是否以小换大，不能代替将帅安全或判断有无合法回吃。
+const tier = { general:4, rook:3, horse:2, cannon:2, advisor:1, elephant:1, pawn:1 }
+export function tradesUp(attacker:Piece, target:Piece) {
+  return tier[attacker.kind] < tier[target.kind]
+}

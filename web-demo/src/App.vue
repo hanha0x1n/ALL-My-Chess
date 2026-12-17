@@ -1,12 +1,14 @@
 <!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，规则只在 game.ts 里执行。 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
-import Finale from './components/Finale.vue'
+import MateScene from './components/MateScene.vue'
+import { analyse, voiceCue, words, type Feedback } from './tactics'
+import { setMusic, speak, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
@@ -50,7 +52,34 @@ const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
 const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.sandbox)
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
-const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效' }
+const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐' }
+// 每次成功落子只分析一次。回放传入当前游标，沙盘不触发正式开局播报。
+const notice=shallowRef<Feedback>()
+let noticeTimer:number
+function hideNotice() {
+  clearTimeout(noticeTimer)
+  notice.value=undefined
+}
+function silence() {
+  hideNotice()
+  stopVoice()
+}
+function announce(history:Game[], at:number, simulated=false) {
+  silence()
+  const before=history[at-1], after=history[at]
+  if (!before || !after?.last) return
+  const result=analyse(before,after,simulated ? 0 : at,history[at-2])
+  speak(voiceCue(result,prefs.value.voice))
+  if (!result.main) return
+  notice.value=result
+  if (after.end!=='checkmate' || simulated || reviewing.value)
+    noticeTimer=window.setTimeout(hideNotice,1350)
+}
+function musicState() {
+  setMusic(prefs.value.music && active.value && !waiting.value && !real.value.end && !document.hidden)
+}
+watch([active,waiting,()=>real.value.end,()=>prefs.value.music],musicState)
+watch(()=>prefs.value.jade,on=>document.documentElement.classList.toggle('jade',on))
 const warning = ref('')
 const message = ref('')
 let messageTimer: number
@@ -92,6 +121,7 @@ function show(kind?:Panel) {
   panel.value = kind
   if (!kind) { sheet.value?.close(); return }
   cancel()
+  silence()
   nextTick(()=>{ if (panel.value && !sheet.value?.open) sheet.value?.showModal() })
 }
 function changeOption(key:keyof Settings) {
@@ -100,6 +130,7 @@ function changeOption(key:keyof Settings) {
   store(settingsKey,JSON.stringify(prefs.value))
 }
 function clearBoardUI() {
+  silence()
   show()
   cancel()
   cancelPendingPlaces()
@@ -183,6 +214,7 @@ function requestReset() {
     if (!beforeAction() || !trial.value) return
     cancel()
     cancelPendingPlaces()
+    silence()
     trial.value = sandbox(trial.value.history[0]!)
   } else if (real.value.end) fresh(clock.value.preset,flipped.value)
   else show('restart')
@@ -196,6 +228,7 @@ function tick() {
   if (trial.value && mustReturn(real.value.turn,mine.value,time.value.remaining)) {
     cancel()
     cancelPendingPlaces()
+    silence()
     trial.value = undefined
     show()
     tell('实战剩余 ≤ ' + returnSeconds + ' 秒，已自动退出沙盘')
@@ -226,7 +259,11 @@ function keydown(event:KeyboardEvent) {
 function nativeBack(event:Event) {
   if (back()!==false) event.preventDefault()
 }
-function reconcile() { if (active.value) { tick(); save() } }
+function reconcile() {
+  if (active.value) { tick(); save() }
+  if (document.hidden) stopVoice()
+  musicState()
+}
 let interval: number
 onMounted(()=>{
   try {
@@ -245,6 +282,9 @@ onMounted(()=>{
   window.addEventListener('chess-back',nativeBack)
 })
 onUnmounted(()=>{
+  silence()
+  setMusic(false)
+  document.documentElement.classList.remove('jade')
   clearInterval(interval)
   clearTimeout(messageTimer)
   document.removeEventListener('visibilitychange',reconcile)
@@ -300,6 +340,7 @@ function toggleTrial() {
   }
   cancel()
   cancelPendingPlaces()
+  silence()
   // 沙盘沿用入口视角，整个推演过程都不能切换执棋方。
   trial.value = trial.value ? undefined : sandbox(shown.value)
 }
@@ -313,6 +354,7 @@ function review() {
   if (!canReview.value) return
   cancelPendingPlaces()
   cancel()
+  silence()
   cursor.value = 0
   const list = replay(stepsOf(live.value.history))
   // 超时、认输或协议和棋不会增加着法，最后一帧仍须锁定。
@@ -329,10 +371,16 @@ function stepReplay(delta: -1 | 1) {
   const next = cursor.value + delta
   if (!reviewing.value || !frames.value[next]) return
   cursor.value = next
-  if (delta === 1) playLanding()
-  else if (prefs.value.sound) playPiece('undo')
+  if (delta === 1) {
+    playLanding()
+    announce(frames.value,next)
+  } else {
+    silence()
+    if (prefs.value.sound) playPiece('undo')
+  }
 }
 function exitReplay() {
+  silence()
   cancelPendingPlaces()
   frames.value = []
 }
@@ -373,6 +421,7 @@ function handlePoint(at: number) {
   if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
   message.value = ''
+  hideNotice()
   const result = choose(session.value, at)
   if (result === 'illegal' || result === 'long-check') {
     toast.value = result === 'long-check' ? '长将请变招' :
@@ -386,6 +435,7 @@ function handlePoint(at: number) {
     return
   }
   playLanding()
+  announce(session.value.history,steps.value,!!trial.value)
   if (trial.value) return
   completeTurn(clock.value,now.value)
   save()
@@ -396,6 +446,7 @@ function handleUndo() {
   if (!beforeAction() || playing.value || reviewing.value) return
   cancel()
   if (!undo(session.value)) return
+  silence()
   if (!trial.value) {
     takeBack(clock.value,now.value)
     save()
@@ -403,6 +454,7 @@ function handleUndo() {
   if (prefs.value.sound) playPiece('undo')
 }
 function finish() {
+  hideNotice()
   playing.value = false
   if (game.value.end && !trial.value) overlay.value?.showModal()
 }
@@ -451,7 +503,10 @@ function returnToBoard() {
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
-        <Finale v-if="playing" @done="finish" />
+        <MateScene v-if="playing" :matches="notice?.mates ?? []" @done="finish"/>
+        <div v-else-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
+          <span>{{ words[notice.main] }}</span>
+        </div>
       </div>
     </div>
     <div class="info">
@@ -508,8 +563,13 @@ function returnToBoard() {
         <button class="primary wide" @click="show()">返回棋盘</button>
       </template>
       <template v-else-if="panel==='preferences'">
+        <div class="themes" role="group" aria-label="棋盘套装">
+          <button v-for="(name,i) in ['山水木纹','青瓷竹影']" :key="name" :aria-pressed="prefs.jade===!!i"
+            @click="prefs.jade!==!!i && changeOption('jade')"><i></i>{{name}}</button>
+        </div>
         <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
           :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
+        <p class="audio-note">关闭后仍播报将军和吃子类提示，每步只播一条</p>
         <button class="primary wide" @click="show()">完成</button>
       </template>
       <template v-else-if="panel==='load'">
