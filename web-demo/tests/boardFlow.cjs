@@ -220,6 +220,20 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(0,32,null,red),initial)
   assert(await button('悔棋').isDisabled())
 
+  // 退砲时同一条线有根为绿，无根为红。核实圆点的实际颜色和落子后的威胁灯。
+  for (const n of [[70,52],[19,22],[64,65],[1,18],[65,70],[25,70],[52,53],[22,58],[88,69],[7,26],[69,58],[31,40],[89,88]].flat()) await at(n)
+  await at(70)
+  const marker = n => page.locator('[data-at="'+n+'"].legal')
+    .evaluate(el=>getComputedStyle(el,'::after').backgroundColor)
+  assert.equal(await marker(7),'rgb(8, 121, 68)')
+  assert.equal(await marker(16),'rgb(197, 43, 27)')
+  await page.locator('.selected').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)))
+  await page.screenshot({path:path.join(out,touch?'root-touch.png':'root-mouse.png')})
+  await at(7)
+  assert.equal(await page.locator('[data-piece-id="10"] .light').count(),0)
+  await hit(button('重来'))
+  await hit(button('确认'))
+
   // 有根的黑马可以隔炮吃，但不亮绿灯。再让两个无根兵卒正面相遇。
   await at(64)
   assert.equal(await page.locator('.legal:not(.risky)[data-at="67"]').count(),1)

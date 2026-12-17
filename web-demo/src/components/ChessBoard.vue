@@ -51,7 +51,7 @@ function describe(at: number, piece?: Piece) {
   const light = lights.value.get(at)
   return point + trace + (piece ? labels[piece.side] + piece.name : '空位') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
-    (props.targets?.get(at) === 'risky' ? '，可走，走后可能被吃' :
+    (props.targets?.get(at) === 'risky' ? '，可走，被吃后无法回吃' :
       props.targets?.has(at) ? (piece ? '，可吃' : '，可走') : '')
 }
 </script>

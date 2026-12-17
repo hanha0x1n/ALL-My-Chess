@@ -456,7 +456,7 @@ function returnToBoard() {
       <p role="status" :class="{ warning: !!message || (!reviewing && shown.checked && !shown.end) }">{{ message || hint }}</p>
       <p v-if="warning" role="alert">{{ warning }}</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
-      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>走后可能被吃</span></p>
+      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>被吃后无法回吃</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
