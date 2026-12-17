@@ -76,6 +76,22 @@ async function game(browser,url,touch) {
   await shot('trap')
   assert.deepEqual(await page.evaluate(()=>window.sounds),['/voice/trap.wav'])
   await click('重来');await click('确认')
+  // 同样的挂角马将军，只有第十手黑炮的位置不同。核对实际播放与屏幕文字。
+  for (const [square,cue,label] of [[34,'hook','挂角马将军'],[43,'pinCannon','将军抽炮']]) {
+    await step([56,47,19,28,82,65,35,44,65,46,29,38,46,27,33,42,27,10,25,square])
+    await page.waitForTimeout(250)
+    await page.evaluate(()=>{ window.sounds=[];window.requests=[] })
+    await step([10,21])
+    const wav='/voice/'+cue+'.wav'
+    await page.waitForFunction(path=>window.sounds.includes(path),wav)
+    assert.equal(await page.locator('.call').textContent(),label)
+    await page.waitForTimeout(320)
+    await shot('root-'+square)
+    assert.deepEqual(await page.evaluate(()=>window.requests),[wav])
+    assert.deepEqual(await page.evaluate(()=>window.sounds),[wav])
+    console.log('target 28, guard at',square,label,wav)
+    await click('重来');await click('确认')
+  }
   // 最后一手同时命中重炮和将军。等语音播完，再确认没有排队补播。
   await step(mate.slice(0,6))
   await page.waitForFunction(()=>window.sounds.includes('/voice/take.wav'))

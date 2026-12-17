@@ -1,7 +1,7 @@
 // 只读地比较走子前后局面，返回全部命中、默认主项与必播信息。棋规和胜负始终由 game.ts 决定。
 import { finished, legalMoves, move, type Game, type Piece } from './game.ts'
 import { tradesUp } from './pieces.ts'
-import { attackers, captureInfo, simulate, type Position } from './rules/movement.ts'
+import { attackers, captureInfo, simulate } from './rules/movement.ts'
 
 export const words = {
   take:'吃', rook:'吃車', check:'将军', again:'再将',
@@ -73,24 +73,30 @@ export function findFinishes(g:Game): Finish[] {
   }
 }
 
-function canTake(pos: Position, target:Piece) {
-  return attackers(pos.pieces,target.at,pos.turn).some(p=>
-    !!simulate(pos,p.at,target.at))
-}
-
-// 保守验证一层应手。逃出、反将或兑車均可解围，马炮换車仍算丢車。
-function forcedLoss(g:Game, victim:Piece, trapped:boolean) {
+// 遍历一轮合法应手。只要能解围、反将或结束对局，就不提前报必得子。
+function afterEveryReply(g:Game, victim:Piece, test:(next:Game, target:Piece)=>boolean) {
   const replies=legalMoves(g)
   return replies.length>0 && replies.every(step=>{
     const next=move(g,step.from,step.to)!
     if (finished(next) || next.checked) return false
-    const target=next.pieces.find(p=>p.id===victim.id)!
-    if (!trapped) return canTake(next,target)
-    return attackers(next.pieces,target.at,next.turn).some(p=>{
+    return test(next,next.pieces.find(p=>p.id===victim.id)!)
+  })
+}
+
+// 抽子只认本手新增的无根攻击。应将可能解开牵制或补上保护，因此要再次试吃和回吃。
+function winsLooseTarget(g:Game, victim:Piece, threats:Set<number>) {
+  return threats.size>0 && afterEveryReply(g,victim,(next,target)=>
+    attackers(next.pieces,target.at,next.turn).some(p=>
+      threats.has(p.id) && captureInfo(next.pieces,p.at,target.at)?.replies.length===0))
+}
+
+// 打死車允许用小子换車，不把这个例外带入将军抽子。
+function trapsRook(g:Game, victim:Piece) {
+  return afterEveryReply(g,victim,(next,target)=>
+    attackers(next.pieces,target.at,next.turn).some(p=>{
       const info=captureInfo(next.pieces,p.at,target.at)
       return info && (!info.replies.length || tradesUp(p,target))
-    })
-  })
+    }))
 }
 
 // 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
@@ -162,18 +168,21 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     // 闪击按新增攻击者的身份计数，允许两子同攻一个目标。
     const newAttackers=new Set<number>()
     for (const target of targets) {
+      const looseThreats=new Set<number>()
       let created=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
-        if (!captureInfo(g.pieces,a.at,target.at)) continue
+        const info=captureInfo(g.pieces,a.at,target.at)
+        if (!info) continue
         const old=before.pieces.find(p=>p.id===a.id)!
         if (captureInfo(before.pieces,old.at,target.at)) continue
+        if (check && !info.replies.length) looseThreats.add(a.id)
         if (a.kind!=='general') newAttackers.add(a.id)
         created=true
       }
       if (!created) continue
-      if (check && forcedLoss(g,target,false))
+      if (check && winsLooseTarget(g,target,looseThreats))
         hits.add(target.kind==='rook'?'pinRook':target.kind==='horse'?'pinHorse':'pinCannon')
-      if (!check && target.kind==='rook' && forcedLoss(g,target,true)) hits.add('trap')
+      if (!check && target.kind==='rook' && trapsRook(g,target)) hits.add('trap')
     }
     if (newAttackers.size>=2) hits.add('reveal')
   }

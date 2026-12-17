@@ -11,7 +11,11 @@ function line(name:string, steps:number[], ...expected:Cue[]):Sample {
   return {name,initial:start(),steps,expected}
 }
 const checking=[64,46,5,13,46,50,13,21,54,45,25,16,56,47,16,14,50,49]
+// 两局前九手相同。黑炮走 34 时隔中卒保护 28 号炮，走 43 时失去这道保护。
+const horseLine=[56,47,19,28,82,65,35,44,65,46,29,38,46,27,33,42,27,10]
 export const samples:Sample[]=[
+  line('实战对照 · 炮有根只报挂角马',[...horseLine,25,34,10,21],'hook','check','reveal'),
+  line('实战对照 · 炮无根报将军抽炮',[...horseLine,25,43,10,21],'pinCannon','hook','check','reveal'),
   line('左炮平中',[64,67],'center'), line('右炮平中',[70,67],'center'),
   line('三兵首手',[60,51],'fairy'), line('七兵首手',[56,47],'fairy'),
   line('马八进七',[82,65],'knight'), line('马二进三',[88,69],'knight'),
@@ -61,6 +65,16 @@ export const samples:Sample[]=[
   caseOf('移将后马被钉住',{17:32,0:38,11:21},32,21,'hook','check','take'),
   caseOf('将军抽炮',{20:86,17:32,9:38},32,21,'pinCannon','hook','check'),
   caseOf('封马腿后将军抽马',{20:86,17:32,1:28,11:21,12:29},32,21,'pinHorse','hook','check','take'),
+  // 同一马将军，目标能合法回吃时只回退到对应将军语音。
+  caseOf('有根車不抽，保留挂角马',{20:86,17:32,0:38,8:36},32,21,'hook','check'),
+  caseOf('有根炮不抽，保留挂角马',{20:86,17:32,9:38,8:36},32,21,'hook','check'),
+  caseOf('有根马不抽，保留挂角马',{20:86,17:32,1:28,11:21,12:29,8:27},32,21,'hook','check','take'),
+  caseOf('有根車仅报普通将军',{20:86,4:3,17:31,0:37,8:36},31,20,'check'),
+  caseOf('去掉保护子可以抽車',{20:86,4:3,17:31,0:37},31,20,'pinRook','check'),
+  // 40 号黑車被 76 号红俥牵制。黑将走 3 解开牵制，走 13 则仍然是假根。
+  caseOf('任一应将能解钉护車就不抽',{20:86,17:32,0:38,8:40,24:76},32,21,'hook','check'),
+  caseOf('唯一应将后仍是假根可抽車',{20:86,17:32,0:38,8:40,24:76,3:3},32,21,'pinRook','hook','check'),
+  caseOf('将军时有根即使应将后失根也不抽',{20:86,4:3,17:31,0:37,8:40,24:76,3:12},31,20,'check'),
   caseOf('角車无路',{4:5,0:0,1:1,7:9,17:30},30,11,'trap'),
   caseOf('角車可逃',{4:5,0:0,1:1,17:30},30,11),
   line('红方重炮',redMate,'battery','check'), line('黑方重炮',blackMate,'battery','check'),

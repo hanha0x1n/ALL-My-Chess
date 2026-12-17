@@ -53,8 +53,8 @@ test('语音关闭一般战术仍保留基础播报，组合播报不会重复�
   assert.equal(cues('skewer',true),'skewer')
 })
 
-test('马将军、打死車和闪击按棋局识别，红黑镜像一致',()=>{
-  for(const sample of samples.filter(s=>s.expected.some(id=>['hook','stable','trap','reveal','skewer','fork'].includes(id) || s.name.includes('让腿')))) {
+test('将军抽子、马将军、打死車和闪击按棋局识别，红黑镜像一致',()=>{
+  for(const sample of samples.filter(s=>s.expected.some(id=>['check','trap','reveal','skewer','fork'].includes(id)))) {
     const h=framesFor(sample), prev=h.at(-2)!, last=h.at(-1)!.last!
     const mirrored={turn:opposite(prev.turn),pieces:prev.pieces.map(p=>({...p,side:opposite(p.side),at:89-p.at}))}
     const after=move(mirrored,89-last.from,89-last.to)!
