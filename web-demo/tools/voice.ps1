@@ -16,7 +16,8 @@ $lines=[ordered]@{
   # 两种马将军各保留一个语音文件，用 SAPI 停顿分隔术语和将军。
   hook='<volume level="100">挂角马<silence msec="240"/>将军</volume>'; stable='<volume level="100">卧槽马<silence msec="240"/>将军</volume>'
   advisor='破士'; elephant='破象'; trap='打死居'; pinRook='将军抽居'; pinHorse='将军抽马'; pinCannon='将军抽炮'
-  mate='绝杀'; battery='重炮'; stagger='双居错'; horse='马后炮'; double='双江'; corner='八角马'; face='对面笑'
+  # 重炮读 chóng pào。只对合成器使用同音字，避免把“重”读作 zhòng。
+  mate='绝杀'; battery='崇炮'; stagger='双居错'; horse='马后炮'; double='双江'; corner='八角马'; face='对面笑'
 }
 foreach($item in $lines.GetEnumerator()){
   if ($Only -and $item.Key -notin $Only) { continue }
