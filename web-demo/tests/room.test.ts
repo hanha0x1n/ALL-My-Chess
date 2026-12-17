@@ -1,13 +1,13 @@
 // 使用可控时间检查服务器裁决，网络延迟不参与这些断言。浏览器收发另由 roomFlow.cjs 验证。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Room } from '../server/match.ts'
+import { Room, roomNumber } from '../server/match.ts'
 import { current } from '../src/session.ts'
 import { clocks } from '../src/localMatch.ts'
 import type { Action } from '../src/roomProtocol.ts'
 function table(){
-  const room=new Room('弈',0)
-  const a=room.host, b=room.join('弈',0)
+  const room=new Room('0123',0)
+  const a=room.host, b=room.join('0123',0)
   let serial=0
   const send=(by:typeof a,action:Action,now=100)=>room.act(by,String(++serial),room.rev,action,now)
   const start=()=>{send(a,{type:'ready'});send(b,{type:'ready'})}
@@ -15,10 +15,23 @@ function table(){
 }
 const cannon={type:'move',from:64,to:67} as const
 const horse={type:'move',from:1,to:20} as const
+test('房间号和必填密码为四位数字，密码保留前导零',()=>{
+  for (const bad of ['','123','12345','abcd','12 3','１２３４']) assert.throws(()=>new Room(bad,0),/密码/)
+  const room=new Room('0123',0)
+  assert.throws(()=>room.join('123',1),/密码/)
+  room.join('0123',1)
+  const rooms=new Map<string,Room>()
+  for(let i=0;i<100;i++){
+    const code=roomNumber(rooms)
+    assert.match(code,/^[1-9][0-9]{3}$/)
+    assert.ok(!rooms.has(code))
+    rooms.set(code,room)
+  }
+})
 test('房间口令、容量、房主权限和隔离',()=>{
-  assert.throws(()=>new Room('x',0).join('',1),/密码/)
+  assert.throws(()=>new Room('0123',0).join('0124',1),/密码/)
   const {room,b,send}=table()
-  assert.throws(()=>room.join('弈',2),/已满/)
+  assert.throws(()=>room.join('0123',2),/已满/)
   assert.throws(()=>send(b,{type:'configure',preset:2,opening:[]}),/房主/)
   send(b,{type:'chat',text:'好棋'})
   assert.equal(table().room.messages.length,0)

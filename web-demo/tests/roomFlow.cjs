@@ -48,6 +48,18 @@ async function run(){
     for (const p of [a,b]){
       p.setDefaultTimeout(5500)
       p.on('pageerror',e=>errors.push(e.message))
+      await p.addInitScript(()=>{
+        window.spoken=[]
+        const play=HTMLMediaElement.prototype.play
+        const tracks=new WeakSet()
+        HTMLMediaElement.prototype.play=function(){
+          if (this instanceof HTMLAudioElement && !tracks.has(this)) {
+            tracks.add(this)
+            this.addEventListener('playing',()=>window.spoken.push(new URL(this.currentSrc).pathname))
+          }
+          return play.call(this)
+        }
+      })
       await p.goto(apk && p===b?'https://localhost/':url)
       await click(p,'好友联机')
       if(apk&&p===b){
@@ -56,19 +68,26 @@ async function run(){
       }
       await see(p,'服务在线')
     }
-    await a.locator('input[type=password]').fill('test')
+    const password=p=>p.locator('input[type=password]')
+    for(const value of ['','12','abcd']){
+      await password(a).fill(value)
+      assert.equal(await password(a).evaluate(el=>el.checkValidity()),false)
+    }
+    await password(a).fill('0123')
     await click(a,'开一桌')
     const code=await a.locator('.statusline strong').innerText()
+    assert.match(code,/^[1-9][0-9]{3}$/)
     await a.locator('summary').click()
     await click(a,'快棋')
     await click(a,'应用设置')
     await see(a,'设置已更新，请双方重新准备')
     await a.locator('summary').click()
     await click(b,'加入房间')
-    await b.locator('input[inputmode=numeric]').fill(code)
+    await b.locator('input[placeholder=四位数字]').fill(code)
+    await password(b).fill('9999')
     await click(b,'入座')
     await see(b,'房间密码错误')
-    await b.locator('input[type=password]').fill('test')
+    await password(b).fill('0123')
     await click(b,'入座')
     await both('好友已加入')
     await shot(a,'lobby')
@@ -79,6 +98,14 @@ async function run(){
     console.log('OK 密码、房号、同步设置、准备')
     await shot(a,'start')
     await click(b,'沙盘')
+    await play(b,70,52)
+    await play(b,0,18)
+    await play(b,52,45)
+    await see(b,'打死車')
+    await b.waitForFunction(()=>window.spoken.includes('/voice/trap.wav'))
+    await both('共 0 手')
+    assert.deepEqual(await a.evaluate(()=>window.spoken),[])
+    await click(b,'沙盘悔棋')
     await play(a,64,67)
     await both('共 1 手')
     await click(b,'退出沙盘')
@@ -122,7 +149,13 @@ async function run(){
     await click(a,'本局回放')
     await click(a,'下一步')
     await click(a,'沙盘')
+    await a.evaluate(()=>window.spoken=[])
+    await play(a,27,36)
+    await play(a,67,31)
+    await a.waitForFunction(()=>window.spoken.includes('/voice/take.wav'))
     await click(a,'退出沙盘')
+    await see(a,'第 1 手 · 红方炮八平五')
+    console.log('OK 联机沙盘打死車、对方无语音泄漏、回放沙盘吃子实播')
     await click(a,'退出回放')
     await click(a,'换边再战')
     await see(b,'好友想再来一局')
@@ -138,6 +171,7 @@ async function run(){
     await see(b,'房间已解散或席位已失效')
     if (!apk) {
       // 真时钟下断开先手网络，超过闪电棋首手 15 秒再回到原页面。
+      await password(a).fill('0000')
       await click(a,'开一桌')
       const next=await a.locator('.statusline strong').innerText()
       await a.locator('summary').click()
@@ -145,7 +179,8 @@ async function run(){
       await click(a,'应用设置')
       await see(a,'设置已更新，请双方重新准备')
       await click(b,'加入房间')
-      await b.locator('input[inputmode=numeric]').fill(next)
+      await b.locator('input[placeholder=四位数字]').fill(next)
+      await password(b).fill('0000')
       await click(b,'入座')
       await both('好友已加入')
       await click(a,'准备')

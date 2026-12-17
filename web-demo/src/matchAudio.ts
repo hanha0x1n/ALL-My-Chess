@@ -1,5 +1,6 @@
 // 对局播报与背景乐使用独立的离线音轨。播放失败时保留文字反馈，不让媒体影响棋局。
-import { words, type Cue } from './tactics.ts'
+import type { Game } from './game.ts'
+import { analyse, voiceCue, words, type Cue } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
@@ -16,6 +17,16 @@ export function speak(cue?:Cue) {
     audio.title=words[cue]
     void audio.play().catch(()=>{})
   } catch { /* 媒体不可用时保留文字 */ }
+}
+
+// 实战、回放和沙盘共用同一套单播优先级。中途开沙盘的第一手没有开局身份。
+export function announceStep(history:Game[], at:number, enabled:boolean, prior?:Game) {
+  const before=history[at-1], after=history[at]
+  if (!before || !after?.last) return
+  const ply=history[0]?.last ? 0 : at
+  const result=analyse(before,after,ply,history[at-2]??prior)
+  speak(voiceCue(result,enabled))
+  return result
 }
 
 // 音乐默认关闭。处于后台、暂停或者结束时不继续消耗电量。

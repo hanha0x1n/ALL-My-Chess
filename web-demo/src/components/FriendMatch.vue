@@ -11,8 +11,8 @@ import { moveHints } from '../boardView'
 import { replay } from '../record'
 import { notation } from '../notation'
 import { playPiece } from '../pieceSound'
-import { analyse, voiceCue, words, type Feedback } from '../tactics'
-import { speak, stopVoice, setMusic } from '../matchAudio'
+import { words, type Feedback } from '../tactics'
+import { announceStep, stopVoice, setMusic } from '../matchAudio'
 
 const props=defineProps<{code:string; room:RoomView; prefs:Settings; connected:boolean; busy:boolean; skew:number; error:string;
   act:(action:Action)=>Promise<boolean|undefined>}>()
@@ -55,12 +55,34 @@ function hint(text:string){
   clearTimeout(timer)
   timer=window.setTimeout(()=>toast.value='',2000)
 }
+// 沙盘的入口和前一手要固定，对手实战走子不会改变模拟中的再将判断。
+let prior:Game|undefined
+function clearCall(){
+  stopVoice()
+  clearTimeout(timer)
+  toast.value=''
+}
+function showStep(history:Game[],i:number,live=false){
+  clearCall()
+  const found=announceStep(history,i,props.prefs.voice,trial.value?prior:undefined)
+  if (live && history[i]?.end==='checkmate') feedback.value=found
+  else if (found?.main) hint(words[found.main])
+}
+function undoTrial(){
+  if (!trial.value || !undo(trial.value)) return
+  clearCall()
+  if (props.prefs.sound) playPiece('undo')
+}
 function exitTrial(reason=''){
+  if (trial.value) clearCall()
+  prior=undefined
   trial.value=undefined
   if (reason) hint(reason)
 }
 function openTrial(){
   if (!allowed.value || game.value.end) return
+  clearCall()
+  prior=frames.value[(cursor.value??frames.value.length-1)-1]
   trial.value=sandbox(frame.value)
   selected.value=null
 }
@@ -70,13 +92,17 @@ function leaveReplay(){
 }
 function review(at:number){
   if (cursor.value!==undefined && props.prefs.sound) playPiece(at>cursor.value?'place':'undo')
+  if (cursor.value!==undefined && at>cursor.value) showStep(frames.value,at)
+  else clearCall()
   cursor.value=at
 }
 function pointAt(at:number){
   if (trial.value) {
     const state=choose(trial.value,at)
     if (state==='illegal'||state==='long-check') hint(state==='illegal'?'此处不能走':'长将请变招')
-    if (props.prefs.sound && state!=='ignored') playPiece(state==='selected'?'lift':'place')
+    if (state==='moved') showStep(trial.value.history,trial.value.history.length-1)
+    if (props.prefs.sound && (state==='moved'||state==='selected'||state==='cancelled'))
+      playPiece(state==='selected'?'lift':'place')
     return
   }
   if (!started.value || locked.value || cursor.value!==undefined || !ownTurn.value) return
@@ -108,11 +134,7 @@ watch(()=>props.room,(r,old)=>{
     if (reset || old.steps.length!==r.steps.length || r.phase!=='playing') selected.value=null
     if (!reset && r.steps.length===old.steps.length+1 && !trial.value) {
       if (props.prefs.sound) playPiece('place')
-      const i=r.steps.length
-      const found=analyse(history[i-1]!,history[i]!,r.opening.length?0:i,history[i-2])
-      speak(voiceCue(found,props.prefs.voice))
-      if (r.game.end==='checkmate') feedback.value=found
-      else if (found.main) hint(words[found.main])
+      showStep(history,r.steps.length,true)
     }
     if (!reset && old.steps.length>r.steps.length && props.prefs.sound) playPiece('undo')
     if (r.game.end && trial.value) exitTrial('实战结束，已退出沙盘')
@@ -218,7 +240,7 @@ onUnmounted(()=>{
         <div class="line"><input v-model.trim="input" placeholder="给好友留言" maxlength="80"><button class="primary" :disabled="!input||locked">发送</button></div>
       </form>
       <div v-else-if="trial" class="actionsRow">
-        <button :disabled="trial.history.length<2" @click="undo(trial)">沙盘悔棋</button>
+        <button :disabled="trial.history.length<2" @click="undoTrial">沙盘悔棋</button>
         <button class="primary" @click="exitTrial()">退出沙盘</button>
       </div>
       <div v-else-if="cursor!==undefined" class="actionsRow">

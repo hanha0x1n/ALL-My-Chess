@@ -85,8 +85,8 @@ onUnmounted(()=>{
             <button type="button" :aria-pressed="!joining" @click="joining=false">创建房间</button>
             <button type="button" :aria-pressed="joining" @click="joining=true">加入房间</button>
           </div>
-          <label v-if="joining">房间号<input v-model.trim="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="六位数字"></label>
-          <label>房间密码<input v-model="password" type="password" maxlength="32" autocomplete="off" placeholder="可选，请勿使用常用密码"></label>
+          <label v-if="joining">房间号<input v-model.trim="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="四位数字"></label>
+          <label>房间密码<input v-model="password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="四位数字，可用零开头"></label>
           <button :disabled="busy" class="primary wide">{{joining?'入座':'开一桌'}}</button>
         </form>
         <p class="tip">临时房间仅在服务运行期间保留。对局断线照常计时，请用原窗口重连。</p>

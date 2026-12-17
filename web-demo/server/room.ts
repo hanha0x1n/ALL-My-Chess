@@ -44,6 +44,8 @@ export function createRoom() {
     if (!data || typeof data!=='object') return reply({error:'缺少内容'},400)
     const now=Date.now()
     let code=data.code
+    if (path!=='create' && (typeof code!=='string' || !/^[1-9][0-9]{3}$/.test(code)))
+      return reply({error:'房间号必须为 4 位数字'},path==='join'?400:410)
     if (path==='create' || path==='join') {
       const key=req.socket.remoteAddress ?? ''
       const limit=limits.get(key) ?? {until:now+60000,count:0}

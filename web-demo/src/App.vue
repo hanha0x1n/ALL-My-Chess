@@ -8,8 +8,8 @@ import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
 import MateScene from './components/MateScene.vue'
-import { analyse, voiceCue, words, type Feedback } from './tactics'
-import { setMusic, speak, stopVoice } from './matchAudio'
+import { words, type Feedback } from './tactics'
+import { setMusic, announceStep, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
@@ -55,7 +55,7 @@ const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.s
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐' }
-// 每次成功落子只分析一次。回放传入当前游标，沙盘不触发正式开局播报。
+// 每次成功落子只分析一次。回放传入当前游标，沙盘保留入口前一手以判断再将。
 const notice=shallowRef<Feedback>()
 let noticeTimer:number
 function hideNotice() {
@@ -68,13 +68,11 @@ function silence() {
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const before=history[at-1], after=history[at]
-  if (!before || !after?.last) return
-  const result=analyse(before,after,simulated ? 0 : at,history[at-2])
-  speak(voiceCue(result,prefs.value.voice))
-  if (!result.main) return
+  const prior=simulated ? (inReplay.value ? frames.value[cursor.value-1] : live.value.history.at(-2)) : undefined
+  const result=announceStep(history,at,prefs.value.voice,prior)
+  if (!result?.main) return
   notice.value=result
-  if (after.end!=='checkmate' || simulated || reviewing.value)
+  if (history[at]?.end!=='checkmate' || simulated || reviewing.value)
     noticeTimer=window.setTimeout(hideNotice,1350)
 }
 function musicState() {

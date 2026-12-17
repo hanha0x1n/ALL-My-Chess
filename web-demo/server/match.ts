@@ -25,7 +25,7 @@ export class Guest {
 
 export function roomNumber(rooms:Map<string,Room>) {
   let code:string
-  do { code=String(randomInt(100000,1000000)) } while (rooms.has(code))
+  do { code=String(randomInt(1000,10000)) } while (rooms.has(code))
   return code
 }
 
@@ -45,7 +45,7 @@ export class Room {
   messages:RoomView['messages']=[]
   closed=false
   constructor(password:string, now:number) {
-    requireThat(typeof password==='string' && password.length<=32,'密码最多 32 个字符')
+    requireThat(typeof password==='string' && /^[0-9]{4}$/.test(password),'密码必须为 4 位数字')
     this.password=password
     this.host=new Guest(now)
     this.players={ red:this.host }
