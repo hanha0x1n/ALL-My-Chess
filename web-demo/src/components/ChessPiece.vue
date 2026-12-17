@@ -1,10 +1,11 @@
 <!-- 根据传入的一枚棋子显示位置、阵营和字图，并处理选中、上一步的光效。
      只读取局面数据，不决定谁能走，也不保存上一帧的位置。 -->
 <script setup lang="ts">
+import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
 import type { Piece } from '../pieces'
 
-defineProps<{ piece: Piece; selected: boolean; recent: boolean }>()
+defineProps<{ piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
 
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 // 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
@@ -21,7 +22,11 @@ function pieceTransform(at: number) {
 
 <template>
   <div class="token" aria-hidden="true" :data-piece-id="piece.id"
-    :class="[piece.side, { selected, recent }]" :style="{ transform: pieceTransform(piece.at) }">
+    :class="[piece.side, light, { selected, recent, advising: destination !== undefined }]"
+    :style="{ transform: pieceTransform(orient(piece.at,flipped)),
+      '--origin': pieceTransform(orient(piece.at,flipped)),
+      '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
+    <span v-if="light" class="light" />
     <span class="disc" :style="{ backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
   </div>
 </template>
@@ -53,12 +58,12 @@ function pieceTransform(at: number) {
 .selected { z-index:2 }
 .selected .disc { transform:translateY(-21%) scale(1.035); filter:drop-shadow(.25cqw 2.15cqw .62cqw #192017a8); transition-timing-function:ease-out }
 .selected::before {
-  content:''; position:absolute; inset:4%; border-radius:50%; background:#04ad7f66;
-  box-shadow:0 .12cqw .95cqw .19cqw #08a17c66;
+  content:''; position:absolute; inset:4%; border-radius:50%; background:#3475ed52;
+  box-shadow:0 .12cqw .95cqw .19cqw #2861b677;
 }
 .selected::after {
   content:''; position:absolute; inset:-3% -2% 0; border-radius:12%;
-  --line:linear-gradient(#006b54 0 0);
+  --line:linear-gradient(#184dab 0 0);
   background:
     var(--line) left top, var(--line) right top, var(--line) left bottom, var(--line) right bottom,
     var(--line) left top, var(--line) right top, var(--line) left bottom, var(--line) right bottom;
@@ -67,4 +72,23 @@ function pieceTransform(at: number) {
   filter:drop-shadow(0 0 1px #fff);
 }
 @media (prefers-reduced-motion: reduce) { .token,.disc {transition:none} }
+/* 威胁圈贴近木质边缘，起终点白圈与蓝色选择框各保留一层。 */
+.light {
+  position:absolute; inset:2.5%; border-radius:50%; pointer-events:none;
+  border:max(2px,.54cqw) solid var(--lamp);
+  box-shadow:0 0 .5cqw .2cqw var(--lamp), 0 0 1.15cqw .42cqw var(--glow),
+    inset 0 0 .65cqw var(--lamp);
+}
+.danger { --lamp:#ff3739; --glow:#ff1821c9 }
+.opportunity { --lamp:#46fa68; --glow:#04cf47cf }
+.selected .light {opacity:.88}
+.advising { animation:demonstrate 1.55s infinite; z-index:6 }
+.advising .disc { transform:translateY(-7%) scale(1.04); filter:drop-shadow(0 1cqw .5cqw #17283ca8) }
+.advising .light, .advising::before { visibility:hidden }
+@keyframes demonstrate {
+  0%,12% { transform:var(--origin); animation-timing-function:ease-in-out }
+  59%,72% { transform:var(--destination); animation-timing-function:ease-in }
+  85%,100% { transform:var(--origin) }
+}
+@media (prefers-reduced-motion:reduce) { .advising {animation:none} }
 </style>

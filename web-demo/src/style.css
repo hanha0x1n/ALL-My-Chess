@@ -26,14 +26,15 @@ body { margin:0 }
 main {
   width:min(100%, 590px);
   /* 纵向留出标题、提示与操作区。超小窗口允许滚动，保证棋子可点。 */
-  width:min(100%, 590px, max(280px, calc((var(--room) - 246px) * .9)));
+  width:min(100%, 590px, max(280px, calc((var(--room) - 272px) * .9)));
   display:grid;
   grid-template-columns: minmax(0,1fr);
   grid-template-areas: "brand" "turn" "board" "hint" "controls";
   row-gap:12px;
 }
 header,.status,.actions,.results,button {display:flex; align-items:center}
-header { grid-area:brand; gap:12px; justify-content:center }
+header { grid-area:brand; gap:clamp(6px,1vw,12px); justify-content:center; white-space:nowrap }
+
 h1,h2,p { margin:0 }
 h1 {font: bold clamp(30px,7vw,40px)/1.2 var(--brush);letter-spacing:.07em}
 .stamp {
@@ -85,13 +86,14 @@ button svg {width:17px;height:17px;fill:currentColor}
     column-gap:var(--gutter);row-gap:clamp(14px,3.2svh,26px);align-content:center;
   }
   .playfield {align-self:center;min-width:0}
-  header {justify-content:flex-start;align-self:end}
+  header {justify-content:flex-start;align-self:end;gap:8px}
+  header h1 {font-size:clamp(30px, calc((var(--panel) - 115px) / 4.3), 40px)}
   .status {border-block:1px solid #17423c42;padding:16px 2px}
   .status strong {font-size:21px}
   .info {text-align:left;background:none;padding:0; margin:0;font-size:16px}
   .info p + p {font-size:14px; margin-top:8px; color:#384b42}
   .actions {grid-template-columns:1fr 1fr;gap:12px}
-  .actions .primary {grid-column:1 / -1;font-size:17px}
+  .actions.review button {font-size:15px}
   .actions button {padding:15px 8px}
 
 }
@@ -103,13 +105,16 @@ button svg {width:17px;height:17px;fill:currentColor}
   .status {padding:10px 2px}
   .info {font-size:14px}
   .info p + p {font-size:13px}
-  header h1 {font-size:32px}
+  header h1 {font-size:30px}
 }
 /* 短竖屏压缩留白，横屏手机让棋盘与控制区并排。 */
 @media(orientation:portrait) and (max-height:740px) {
   #app {--top:max(10px,env(safe-area-inset-top)); --bottom:max(12px,env(safe-area-inset-bottom))}
-  main {width:min(100%,max(280px,calc((var(--room) - 215px) * .9)));row-gap:8px}
+  main {width:min(100%,max(280px,calc((var(--room) - 242px) * .9)));row-gap:8px}
   .info {margin-top:0; padding:7px}
+}
+@media(orientation:portrait) and (max-height:620px) {
+  main {width:min(100%,max(280px,calc((var(--room) - 223px) * .9)))}
 }
 @media(max-width:380px) {
   main {row-gap:9px}
@@ -136,4 +141,50 @@ section.red .primary {background:#98261c}
   #app {--left:max(6px,env(safe-area-inset-left)); --right:max(6px,env(safe-area-inset-right))}
   .info,.actions { margin-inline:6px }
   .status {padding-inline:10px}
+}
+
+/* 一行只描述刚走的这手棋。狭窄窗口给总手数留出换行空间。 */
+.status.replay-status { flex-wrap:wrap; gap:4px; white-space:nowrap }
+.replay-status strong { font-size:clamp(16px,1.5vw,19px); gap:6px }
+.replay-status .black { color:#17191c }
+.replay-status span { margin-left:auto; font-size:13px }
+.status button { padding:6px; font-size:14px; border-radius:6px }
+.warning { color:var(--verm); font-weight:bold }
+@media (orientation:portrait), (max-width:559px) {
+  .actions.review { grid-template-columns:1fr 1fr .85fr 1.32fr;gap:5px }
+  .actions.review button { padding-inline:1px;white-space:nowrap }
+}
+
+/* 沙盘用靛蓝棋框和河心印记。选子、支招或应将时仍能认出模拟模式。 */
+.simulation { --trial:#293c76; --trial-rim:#91b9ed }
+.simulation h1 {color:var(--trial)}
+.simulation .stamp,.simulation .status button {background:var(--trial);color:#fff9eb}
+main.simulation .frame {
+  background:linear-gradient(135deg,#496eb0,#1a2a5c 45%,#273e78 80%,#668ac5);
+  box-shadow:inset 0 0 0 2px #192d63,inset 0 0 0 4px var(--trial-rim),0 4px 0 #17275b,0 10px 26px #243f7955;
+}
+main.simulation .board {
+  background:linear-gradient(145deg,#e4edfbe8,#bbcfe1e8),url('/mountains.jpg') center top / 100% 320%;
+  background-blend-mode:normal;
+  color:#455c74;
+}
+
+.trial-seal {
+  position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%);
+  pointer-events:none; padding:.7cqw 1.7cqw; border-radius:.8cqw; background:var(--trial);
+  font:700 3.9cqw/1.2 var(--brush); letter-spacing:.25cqw; color:#fff;
+  outline:1px solid #d9ecff; outline-offset:-.4cqw;
+}
+main.simulation .actions.tools {
+  background:linear-gradient(#354f8b,#1c2e62); border-color:#233e77;
+  box-shadow:inset 0 0 0 2px #6283b9,0 3px 7px #19254d44;
+}
+.simulation .info p + p {color:var(--trial);font-weight:600}
+.info .legend {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 12px}
+.legend span {display:inline-flex;align-items:center;gap:5px}
+.legend span::before {content:'';width:9px;height:9px;border-radius:50%;background:#d33427}
+.legend span:nth-child(2)::before {background:#12954a}
+.legend span:nth-child(3)::before {background:#265080}
+@media(min-width:560px) and (orientation:landscape) {
+  .info .legend {justify-content:start;font-size:12px;column-gap:9px}
 }

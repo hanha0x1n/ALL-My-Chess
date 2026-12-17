@@ -15,7 +15,7 @@ export interface Piece {
 
 const names: Record<Side, Record<PieceKind, string>> = {
   black: { rook: '車', horse: '馬', elephant: '象', advisor: '士', general: '将', cannon: '砲', pawn: '卒' },
-  red: { rook: '車', horse: '馬', elephant: '相', advisor: '仕', general: '帅', cannon: '炮', pawn: '兵' },
+  red: { rook: '俥', horse: '傌', elephant: '相', advisor: '仕', general: '帅', cannon: '炮', pawn: '兵' },
 }
 
 // 每项依次为本方序号、种类、黑方视图中的行和列。显式指定序号，调整表格顺序也不会改身份。

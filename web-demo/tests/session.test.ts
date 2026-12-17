@@ -3,6 +3,8 @@
 import { test } from 'node:test'
 import { deepStrictEqual, strictEqual } from 'node:assert'
 import { canUndo, choose, createSession, current, undo } from '../src/session.ts'
+import { legalMoves } from '../src/game.ts'
+import { redMate, blackMate, quietLine } from './positions.ts'
 import { isPosition } from '../src/coordinates.ts'
 
 test('未选子时点击空点或对方，只提示先选己方棋子', () => {
@@ -40,11 +42,15 @@ test('黑方能选中 0 号点，换选和吃子后能逐步恢复被吃身份�
   choose(s, 8)
   choose(s, 0)
   strictEqual(s.selected, 0)
-  strictEqual(choose(s, 67), 'moved')
+  strictEqual(choose(s, 67), 'illegal')
+  strictEqual(s.selected, 0)
+  deepStrictEqual(current(s), before)
+  choose(s, 25)
+  strictEqual(choose(s, 88), 'moved')
   strictEqual(current(s).pieces.length, 31)
-  strictEqual(current(s).pieces.find(p => p.at === 67)?.id, 0)
-  strictEqual(current(s).pieces.some(p => p.id === 25), false)
-  deepStrictEqual(current(s).last, { from: 0, to: 67 })
+  strictEqual(current(s).pieces.find(p => p.at === 88)?.id, 10)
+  strictEqual(current(s).pieces.some(p => p.id === 23), false)
+  deepStrictEqual(current(s).last, { from: 25, to: 88 })
   strictEqual(current(s).turn, 'red')
   choose(s, 70)
   strictEqual(undo(s), true)
@@ -54,11 +60,11 @@ test('黑方能选中 0 号点，换选和吃子后能逐步恢复被吃身份�
   deepStrictEqual(s, createSession())
 })
 
-test('吃将或吃帅锁盘，悔棋和继续走子都无效，重开得到独立新局', () => {
-  for (const sequence of [[64, 4], [64, 67, 19, 85]]) {
+test('双方重炮将死后锁盘，悔棋和继续走子都无效，重开得到独立新局', () => {
+  for (const sequence of [redMate, blackMate]) {
     const s = createSession()
     for (const at of sequence) choose(s, at)
-    strictEqual(current(s).winner, sequence.length === 2 ? 'red' : 'black')
+    strictEqual(current(s).winner, sequence === redMate ? 'red' : 'black')
     const final = structuredClone(s)
     strictEqual(canUndo(s), false)
     strictEqual(undo(s), false)
@@ -72,14 +78,19 @@ test('吃将或吃帅锁盘，悔棋和继续走子都无效，重开得到独�
 
 test('连续 100 步后逐步悔棋，位置与身份全部唯一，最终恢复开局', () => {
   const s = createSession()
-  const steps = [[64, 67], [19, 22], [67, 64], [22, 19]] as const
+  // 用不同的合法局面避免三次重复。第 100 手吃子，避免自动限着和棋。
+  const steps = quietLine(99)
+  const last = steps.at(-1)!
+  const capture = legalMoves(last).find(m => last.pieces.some(p => p.at === m.to))
+  if (!capture) throw Error('测试局面缺少合法吃子')
+  const moves = [...steps.slice(1).map(p => p.last!), capture]
   for (let i = 0; i < 100; i++) {
-    const [from, to] = steps[i % steps.length]!
+    const {from, to} = moves[i]!
     strictEqual(choose(s, from), 'selected')
     strictEqual(choose(s, to), 'moved')
     const { pieces } = current(s)
-    strictEqual(new Set(pieces.map(p => p.id)).size, 32)
-    strictEqual(new Set(pieces.map(p => p.at)).size, 32)
+    strictEqual(new Set(pieces.map(p => p.id)).size, i === 99 ? 31 : 32)
+    strictEqual(new Set(pieces.map(p => p.at)).size, i === 99 ? 31 : 32)
     strictEqual(pieces.every(p => isPosition(p.at)), true)
     deepStrictEqual(current(s).last, { from, to })
   }

@@ -43,17 +43,21 @@ function undoCue(context: AudioContext) {
   return buffer
 }
 
+// 切换局面或撤回时只取消尚未起音的落子声，已播放的声音自然结束。
+export function cancelPendingPlaces() {
+  if (!context) return
+  for (const [node, start] of pendingPlaces) {
+    if (start > context.currentTime) node.stop()
+  }
+  pendingPlaces.clear()
+}
+
 // 复用音频数据，每次新建播放节点。delay 的单位是秒。
 export function playPiece(action: Action, delay = 0) {
   try {
     context ??= new AudioContext({ latencyHint: 'interactive' })
     if (context.state !== 'running') void context.resume().catch(() => {})
-    if (action === 'undo') {
-      for (const [node, start] of pendingPlaces) {
-        if (start > context.currentTime) node.stop()
-      }
-      pendingPlaces.clear()
-    }
+    if (action === 'undo') cancelPendingPlaces()
     let buffer = sounds.get(action)
     if (!buffer) {
       buffer = action === 'undo' ? undoCue(context) : wood(context, action)
