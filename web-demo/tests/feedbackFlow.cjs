@@ -18,11 +18,18 @@ async function game(browser,url,touch) {
   page.setDefaultTimeout(6000)
   await page.addInitScript(()=>{
     window.sounds=[]
+    window.requests=[]
+    // 一条语音被下一步打断时，旧的一次性监听不能留到下一次播放。每个播放器只绑定一次。
+    const watched=new WeakSet()
     const orig=HTMLMediaElement.prototype.play
     HTMLMediaElement.prototype.play=function(){
       if (this instanceof HTMLAudioElement) {
         const clip=this
-        this.addEventListener('playing',()=>window.sounds.push(new URL(clip.src).pathname),{once:true})
+        window.requests.push(new URL(clip.src).pathname)
+        if (!watched.has(clip)) {
+          watched.add(clip)
+          clip.addEventListener('playing',()=>window.sounds.push(new URL(clip.currentSrc).pathname))
+        }
         if (this.loop) window.music=this
       }
       return orig.call(this)
@@ -55,6 +62,13 @@ async function game(browser,url,touch) {
     await click('悔棋')
   }
   await page.evaluate(()=>window.sounds=[])
+  // 红方视角被黑炮将军，双方统一使用同一个“将军”文件。
+  await step([54,45,19,37,62,53,37,40])
+  await page.waitForFunction(()=>window.sounds.includes('/voice/check.wav'))
+  assert.deepEqual(await page.evaluate(()=>window.sounds),['/voice/check.wav'])
+  assert.equal(await page.locator('.call').textContent(),'将军')
+  await click('重来');await click('确认')
+  await page.evaluate(()=>window.sounds=[])
   await step([70,52,0,18,52,45])
   await page.waitForFunction(()=>window.sounds.includes('/voice/trap.wav'))
   assert.equal(await page.locator('.call').textContent(),'打死車')
@@ -63,12 +77,16 @@ async function game(browser,url,touch) {
   assert.deepEqual(await page.evaluate(()=>window.sounds),['/voice/trap.wav'])
   await click('重来');await click('确认')
   // 最后一手同时命中重炮和将军。等语音播完，再确认没有排队补播。
-  await step(mate.slice(0,-2))
-  await page.evaluate(()=>window.sounds=[])
+  await step(mate.slice(0,6))
+  await page.waitForFunction(()=>window.sounds.includes('/voice/take.wav'))
+  await step(mate.slice(6,-2))
+  await page.evaluate(()=>{ window.sounds=[];window.requests=[] })
   await step(mate.slice(-2))
   await page.waitForFunction(()=>window.sounds.includes('/voice/battery.wav'))
   await page.locator('dialog[open] h2').waitFor()
-  assert.deepEqual(await page.evaluate(()=>window.sounds),['/voice/battery.wav'])
+  const finalAudio=await page.evaluate(()=>({requests:window.requests,playing:window.sounds}))
+  console.log('final audio',finalAudio)
+  assert.deepEqual(finalAudio,{requests:['/voice/battery.wav'],playing:['/voice/battery.wav']})
   await click('再来一局')
   await click('对局菜单')
   await click('辅助设置')
@@ -103,7 +121,7 @@ async function game(browser,url,touch) {
   assert.equal(await page.locator('dialog[open] h2').innerText(),'红方获胜')
   await click('返回棋盘')
   assert(await button('悔棋').isDisabled())
-  console.log(touch?'touch':'mouse','OK: voice, music, theme, forced base, auto finish, fallback',await page.evaluate(()=>window.sounds))
+  console.log(touch?'touch':'mouse','OK: check both sides, voice, music, theme, forced base, auto finish, fallback',await page.evaluate(()=>window.sounds))
   await page.close()
 }
 

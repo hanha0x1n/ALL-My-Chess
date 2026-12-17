@@ -45,7 +45,7 @@ const black = ref(false)
       <p v-if="warning" role="alert">{{warning}}</p>
       <button class="primary begin" @click="emit('start',mode,black)">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v4.13.1</small>
+    <small>v4.13.2</small>
   </div>
 </template>
 

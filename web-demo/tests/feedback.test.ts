@@ -14,6 +14,9 @@ for (const sample of samples) test('战术 · '+sample.name,()=>{
   const result=analyse(prev,g,sample.ply ?? history.length-1,history.at(-3))
   assert.deepEqual(result.hits,sample.expected)
   assert.equal(result.main,sample.expected[0])
+  assert.equal(voiceCue(result,true),sample.expected[0])
+  const basics=['check','again','rook','advisor','elephant','take']
+  assert.equal(voiceCue(result,false),sample.expected.find(id=>basics.includes(id)))
   assert.equal(JSON.stringify(history),old)
   if (g.end==='checkmate') {
     // 镜像后用实际的最后一步重新走出将死，不手工指定胜方。
@@ -30,16 +33,17 @@ for (const sample of samples) test('战术 · '+sample.name,()=>{
 })
 
 test('语音关闭一般战术仍保留基础播报，组合播报不会重复将军',()=>{
-  function cues(main:Cue, enabled=false, defend=false){
+  function cues(main:Cue, enabled=false){
     const sample=samples.find(x=>x.expected[0]===main)!
     const h=framesFor(sample)
-    return voiceCue(analyse(h.at(-2)!,h.at(-1)!,h.length-1,h.at(-3)),enabled,defend)
+    return voiceCue(analyse(h.at(-2)!,h.at(-1)!,h.length-1,h.at(-3)),enabled)
   }
   assert.equal(cues('pinRook',true),'pinRook')
   assert.equal(cues('pinRook'),'check')
-  assert.equal(cues('advisor'),'take')
+  assert.equal(cues('advisor'),'advisor')
+  assert.equal(cues('elephant'),'elephant')
   assert.equal(cues('rook'),'rook')
-  assert.equal(cues('check',false,true),'defend')
+  assert.equal(cues('check'),'check')
   assert.equal(cues('again'),'again')
   assert.equal(cues('center'),undefined)
   assert.equal(cues('fork',true),'fork')
@@ -50,7 +54,7 @@ test('语音关闭一般战术仍保留基础播报，组合播报不会重复�
 })
 
 test('马将军、打死車和闪击按棋局识别，红黑镜像一致',()=>{
-  for(const sample of samples.filter(s=>s.expected.some(id=>['hook','stable','trap','reveal','skewer','fork'].includes(id)))) {
+  for(const sample of samples.filter(s=>s.expected.some(id=>['hook','stable','trap','reveal','skewer','fork'].includes(id) || s.name.includes('让腿')))) {
     const h=framesFor(sample), prev=h.at(-2)!, last=h.at(-1)!.last!
     const mirrored={turn:opposite(prev.turn),pieces:prev.pieces.map(p=>({...p,side:opposite(p.side),at:89-p.at}))}
     const after=move(mirrored,89-last.from,89-last.to)!

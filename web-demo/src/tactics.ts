@@ -4,7 +4,7 @@ import { tradesUp } from './pieces.ts'
 import { attackers, captureInfo, simulate, type Position } from './rules/movement.ts'
 
 export const words = {
-  take:'吃', rook:'吃車', check:'将军', again:'再将', defend:'被将',
+  take:'吃', rook:'吃車', check:'将军', again:'再将',
   knight:'起马局', bishop:'飞象局', hook:'挂角马将军', stable:'卧槽马将军',
   center:'当头炮', fairy:'仙人指路', fork:'捉双', skewer:'串打', reveal:'闪击',
   advisor:'破士', elephant:'破象', trap:'打死車',
@@ -15,8 +15,16 @@ export type Cue = keyof typeof words
 // 同时匹配时按此顺序展示，保留其它命中供用户切换。
 export const finishes = ['battery','stagger','horse','corner','double','face'] as const
 export type Finish = typeof finishes[number]
-const priority: Cue[] = [...finishes,'mate','pinRook','pinCannon','pinHorse','hook','stable','again','check',
-  'trap','rook','reveal','skewer','fork','advisor','elephant','center','fairy','knight','bishop','take']
+// 开局和将死单列。普通行棋先选将军组合，再选战术，最后才是吃子类基础词。
+const openings = ['center','fairy','knight','bishop'] as const
+const checks = ['again','check'] as const
+const captures = ['rook','advisor','elephant','take'] as const
+const basic = new Set<Cue>([...checks,...captures])
+const priority: Cue[] = [
+  ...finishes,'mate',...openings,
+  'pinRook','pinCannon','pinHorse','hook','stable',...checks,
+  'fork','skewer','reveal','trap',...captures,
+]
 const row = (p:number) => Math.floor(p/9)
 const col = (p:number) => p%9
 
@@ -31,7 +39,6 @@ function ray(pieces: Piece[], from:number, dx:number, dy:number) {
     return Math.sign(x)===dx && Math.sign(y)===dy
   }).sort((a,b)=>Math.abs(a.at-from)-Math.abs(b.at-from))
 }
-const directions = [[1,0],[-1,0],[0,1],[0,-1]] as const
 
 // 只在引擎已确认将死后命名。移去配合子再试逃将，避免把远处的闲子算作杀法。
 export function findFinishes(g:Game): Finish[] {
@@ -86,18 +93,20 @@ function forcedLoss(g:Game, victim:Piece, trapped:boolean) {
   })
 }
 
-// 车或炮在同一方向依次瞄准两子。炮要先越过一个炮架，前子移开后仍需能吃到后子。
-function lineTargets(g:Game, p:Piece) {
-  if (p.kind!=='rook' && p.kind!=='cannon') return false
-  return directions.some(([dx,dy])=>{
-    const line=ray(g.pieces,p.at,dx,dy).slice(p.kind==='cannon'?1:0)
-    const first=line[0], second=line[1]
-    // 只有两个无根大子才算。前子移开后重新检查炮架、马腿与后子的合法回吃。
-    if (!first || !second || !major(first) || !major(second) ||
-        captureInfo(g.pieces,p.at,first.at)?.replies.length!==0) return false
-    const cleared=g.pieces.filter(q=>q.id!==first.id)
-    return captureInfo(cleared,p.at,second.at)?.replies.length===0
-  })
+// 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
+function pairCue(pieces:Piece[], z:Piece, x:Piece, y:Piece): 'fork'|'skewer'|undefined {
+  const aligned = (row(z.at)===row(x.at) && row(z.at)===row(y.at)) ||
+    (col(z.at)===col(x.at) && col(z.at)===col(y.at))
+  const outside = z.at<Math.min(x.at,y.at) || z.at>Math.max(x.at,y.at)
+  const loose=(board:Piece[],p:Piece)=>captureInfo(board,z.at,p.at)?.replies.length===0
+  if (aligned && outside) {
+    if (z.kind!=='rook' && z.kind!=='cannon') return
+    // 串打先验近子，移开后再验远子。炮架、障碍、将帅安全和真根均由试吃检查。
+    const [near,far]=Math.abs(z.at-x.at)<Math.abs(z.at-y.at) ? [x,y] : [y,x]
+    if (loose(pieces,near) && loose(pieces.filter(p=>p.id!==near.id),far)) return 'skewer'
+  } else if (loose(pieces,x) && loose(pieces,y)) {
+    return 'fork'
+  }
 }
 
 export interface Feedback {
@@ -131,31 +140,33 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {
-    // 看真正将军的马，不能因九宫角上恰好另有一匹马而误报。
+    // 移开蹩腿子也能造成马将军。只认落子后唯一的将军子，不限本手移动的棋子。
     if (check) {
       const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
-      for (const a of attackers(g.pieces,king.at,before.turn)) {
-        if (a.kind!=='horse') continue
-        if (cornerSquare(a.at)) hits.add('hook')
-        if ([11,15,74,78].includes(a.at)) hits.add('stable')
+      const checking=attackers(g.pieces,king.at,before.turn)
+      const horse=checking.length===1 ? checking[0] : undefined
+      if (horse?.kind==='horse') {
+        if (cornerSquare(horse.at)) hits.add('hook')
+        if ([11,15,74,78].includes(horse.at)) hits.add('stable')
       }
     }
-    const direct=new Set<number>()
+    const targets=g.pieces.filter(p=>p.side===g.turn && major(p))
+    const priorActor=before.pieces.find(p=>p.id===actor.id)!
+    // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
+    for (const [i,x] of targets.entries()) {
+      for (const y of targets.slice(i+1)) {
+        const cue=pairCue(g.pieces,actor,x,y)
+        if (cue && pairCue(before.pieces,priorActor,x,y)!==cue) hits.add(cue)
+      }
+    }
+    // 闪击按新增攻击者的身份计数，允许两子同攻一个目标。
     const newAttackers=new Set<number>()
-    let fresh=false
-    // 按攻击者和目标的身份对比。捉双数无根目标，闪击数本步新产生进攻的不同棋子。
-    for (const target of g.pieces) {
-      if (target.side!==g.turn || !major(target)) continue
+    for (const target of targets) {
       let created=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
-        const info=captureInfo(g.pieces,a.at,target.at)
-        if (!info) continue
-        const loose=a.id===actor.id && !info.replies.length
-        if (loose) direct.add(target.id)
+        if (!captureInfo(g.pieces,a.at,target.at)) continue
         const old=before.pieces.find(p=>p.id===a.id)!
-        const prior=captureInfo(before.pieces,old.at,target.at)
-        if (loose && !prior) fresh=true
-        if (prior) continue
+        if (captureInfo(before.pieces,old.at,target.at)) continue
         if (a.kind!=='general') newAttackers.add(a.id)
         created=true
       }
@@ -165,18 +176,12 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
       if (!check && target.kind==='rook' && forcedLoss(g,target,true)) hits.add('trap')
     }
     if (newAttackers.size>=2) hits.add('reveal')
-    if (fresh && direct.size>=2) hits.add('fork')
-    if (lineTargets(g,actor) && !lineTargets(before,before.pieces.find(p=>p.id===actor.id)!)) {
-      hits.add('skewer')
-      hits.add('fork')
-    }
   }
   const ordered=priority.filter(id=>hits.has(id))
   return {hits:ordered,main:ordered[0],mates,capture,check}
 }
 
-// 只选择一个可播放的术语。关闭战术语音时只在基础项中选，避免组合播报叠加。
-export function voiceCue(info: Feedback, tactics:boolean, defending:boolean): Cue | undefined {
-  const cue=tactics ? info.main : info.check ?? info.capture
-  return cue==='check' && defending ? 'defend' : cue
+// 关闭战术语音时仍按同一顺序选一项基础词。将军不因当前执方或翻转而改名。
+export function voiceCue(info: Feedback, tactics:boolean): Cue | undefined {
+  return tactics ? info.main : info.hits.find(id=>basic.has(id))
 }

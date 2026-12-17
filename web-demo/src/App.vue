@@ -69,7 +69,7 @@ function announce(history:Game[], at:number, simulated=false) {
   const before=history[at-1], after=history[at]
   if (!before || !after?.last) return
   const result=analyse(before,after,simulated ? 0 : at,history[at-2])
-  speak(voiceCue(result,prefs.value.voice,after.turn===mine.value))
+  speak(voiceCue(result,prefs.value.voice))
   if (!result.main) return
   notice.value=result
   if (after.end!=='checkmate' || simulated || reviewing.value)
@@ -569,7 +569,7 @@ function returnToBoard() {
         </div>
         <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
           :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
-        <p class="audio-note">吃子、将军和被将始终播报</p>
+        <p class="audio-note">关闭后仍播报将军和吃子类提示，每步只播一条</p>
         <button class="primary wide" @click="show()">完成</button>
       </template>
       <template v-else-if="panel==='load'">
