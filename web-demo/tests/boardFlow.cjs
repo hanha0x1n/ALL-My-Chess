@@ -89,8 +89,8 @@ async function sequence(browser, url, touch) {
   const initial = await check(0,32,null,red)
   // 提示只允许下方一侧。真实测量演示在起点、终点与快速返回处的位置。
   assert.equal(await page.locator('.tools button').count(),5)
-  assert.equal(await page.locator('.danger').count(),2)
-  assert.equal(await page.locator('.opportunity').count(),2)
+  assert.equal(await page.locator('.danger').count(),0)
+  assert.equal(await page.locator('.opportunity').count(),0)
   async function advice() {
     await hit(button('支招'))
     await page.locator('.route').waitFor({timeout:10000})
@@ -218,12 +218,17 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(0,32,null,red),initial)
   assert(await button('悔棋').isDisabled())
 
-  // 选炮后检查绿色目标。悬停不得遮掉红绿灯，也不能出现黄色伪元素。
+  // 有根的黑马可以隔炮吃，但不亮绿灯。再让两个无根兵卒正面相遇。
   await at(64)
-  await check(0,32,64,red)
-  const target = page.locator('.legal.capture[data-at="1"]')
-  const lamp = page.locator('.opportunity[data-piece-id="1"] .light')
+  assert.equal(await page.locator('.legal.capture[data-at="1"]').count(),1)
+  assert.equal(await page.locator('.light').count(),0)
+  await at(64)
+  for (const n of [56,47,29,38,47]) await at(n)
+  await check(2,32,47,red)
+  const target = page.locator('.legal.capture[data-at="38"]')
+  const lamp = page.locator('.opportunity[data-piece-id="12"] .light')
   assert(await lamp.isVisible())
+  assert.equal(await page.locator('.danger').count(),1)
   const lighting = () => lamp.evaluate(el=>getComputedStyle(el).boxShadow)
   const before = await lighting()
   assert.notEqual(before,'none')
@@ -231,7 +236,9 @@ async function sequence(browser, url, touch) {
   assert.equal(await target.evaluate(el=>getComputedStyle(el,'::after').content),'none')
   assert.equal(await lighting(),before)
   await page.screenshot({path:path.join(out,touch?'lights-touch.png':'lights-hover.png')})
-  await at(64)
+  await at(47)
+  await hit(button('悔棋')); await hit(button('悔棋'))
+  assert.deepEqual(await read(page),initial)
   // 不等待棋子落地，快速交替移动，再从有选子的局面重开。
   for (const n of [54,45,27,36,56,47,29,38,58,49,31,40,60,51,33,42,62,53,35,44,82,65,1,20]) await at(n)
   await check(12,32,null,red)

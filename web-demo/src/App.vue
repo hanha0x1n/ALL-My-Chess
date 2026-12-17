@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import { cancelPendingPlaces, playPiece } from './pieceSound'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
-import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, readSettings,
+import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
 import Finale from './components/Finale.vue'
 import ChessBoard from './components/ChessBoard.vue'
@@ -47,6 +47,7 @@ const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
 const real = computed(()=>current(live.value))
 const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
+const allowTrial = computed(()=>presets[clock.value.preset]!.sandbox)
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效' }
@@ -77,7 +78,7 @@ let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
 function remember(data:ReturnType<typeof restore>) {
   previous = data
-  summary.value = presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
+  summary.value = (data.clock.legacy ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
     labels[current(data.session).turn] + '行棋'
 }
 const dialogs = {
@@ -197,7 +198,7 @@ function tick() {
     cancelPendingPlaces()
     trial.value = undefined
     show()
-    tell('实战剩余不超过 5 秒，已退出沙盘')
+    tell('实战剩余 ≤ ' + returnSeconds + ' 秒，已自动退出沙盘')
     return false
   }
   return !waiting.value
@@ -291,9 +292,9 @@ function requestAdvice() {
   } catch { fail() }
 }
 function toggleTrial() {
-  if (!beforeAction() || playing.value || (!trial.value && shown.value.end)) return
+  if (!beforeAction() || playing.value || (!trial.value && (!allowTrial.value || shown.value.end))) return
   if (!inReplay.value && !trial.value && mustReturn(real.value.turn,mine.value,time.value.remaining)) {
-    tell('剩余时间不足，请先走棋')
+    tell('实战剩余 ≤ ' + returnSeconds + ' 秒，请先走棋')
     return
   }
   cancel()
@@ -419,9 +420,9 @@ function returnToBoard() {
         <button v-else-if="!trial && !reviewing" class="pause" @click="home">首页</button>
         <small v-else>{{ inReplay ? '本局' : '实战' }}</small>
       </div>
-      <div v-if="!inReplay" class="clocks" :class="{ urgent:!real.end && time.remaining<=5000 }">
+      <div v-if="!inReplay" class="clocks" :class="{ urgent:!real.end && time.remaining<=returnSeconds*1000 }">
         <div class="red" :class="{running:real.turn==='red' && !real.end}"><span>红方</span><b>{{formatTime(time.red)}}</b></div>
-        <div class="step"><span>{{trial ? '实战' : ''}}步时</span><b>{{formatTime(time.step)}}</b></div>
+        <div class="step"><span>{{trial ? '实战' : !steps && !clock.legacy ? '首手' : '步时'}}</span><b>{{formatTime(time.step)}}</b></div>
         <div class="black" :class="{running:real.turn==='black' && !real.end}"><span>黑方</span><b>{{formatTime(time.black)}}</b></div>
       </div>
     </header>
@@ -447,21 +448,22 @@ function returnToBoard() {
       </div>
     </div>
     <div class="info">
-      <p role="status" :class="{ warning: !reviewing && shown.checked && !shown.end }">{{ message || hint }}</p>
+      <p role="status" :class="{ warning: !!message || (!reviewing && shown.checked && !shown.end) }">{{ message || hint }}</p>
       <p v-if="warning" role="alert">{{ warning }}</p>
+      <p v-else-if="reviewing && !allowTrial">闪电棋禁用沙盘</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
-      <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 5 秒自动返回</p>
+      <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
-      <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方可吃</span><span class="open-point" v-if="prefs.legal">可走</span></p>
+      <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span><span class="open-point" v-if="prefs.legal">可走</span></p>
     </div>
     <div v-if="reviewing" class="actions review">
       <button :disabled="cursor === 0" @click="stepReplay(-1)">上一步</button>
       <button :disabled="cursor === steps" @click="stepReplay(1)">下一步</button>
-      <button class="primary" :disabled="!!shown.end" @click="toggleTrial">沙盘</button>
+      <button class="primary" :disabled="!allowTrial || !!shown.end" @click="toggleTrial">沙盘</button>
       <button @click="exitReplay">退出回放</button>
     </div>
-    <BoardActions v-else :trial="!!trial" :locked="playing" :ended="!!game.end"
+    <BoardActions v-else :allow-trial="allowTrial" :trial="!!trial" :locked="playing" :ended="!!game.end"
       :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"
       :suggesting="thinking || !!advice" :flipped="flipped"
       @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="requestReset" />

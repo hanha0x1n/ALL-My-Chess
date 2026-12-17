@@ -31,16 +31,43 @@ test('同路棋子以前后区分，方向跟随阵营', () => {
   strictEqual(notation(setup({0:45,8:63},'black'),{from:45,to:46}),'后車平二')
   strictEqual(notation(setup({27:9,28:18,29:27}),{from:18,to:19}),'中兵平八')
 })
-test('灯光覆盖双方合法吃子，受牵制不能吃时不亮，翻转交换颜色', () => {
-  const g = start()
-  const red = threats(g,'red'), black = threats(g,'black')
-  strictEqual(red.size,4)
-  for (const at of [1,7,82,88]) {
-    strictEqual(red.get(at),at<9?'opportunity':'danger')
-    ok(red.get(at)!==black.get(at))
+test('开局双方马都有真根，能吃但不亮威胁灯', () => {
+  const g=start()
+  for (const side of ['red','black'] as const) {
+    strictEqual(threats(g,side).size,0)
+    ok(legalMoves({...g,turn:side}).some(m=>[1,7,82,88].includes(m.to)))
   }
+})
+test('真根、假根和攻守数量按能合法回吃的棋子身份计算', () => {
+  const one=setup({0:2,1:38,16:36})
+  strictEqual(threats(one,'red').has(38),false)
+  const two=setup({0:2,1:38,16:36,24:56})
+  strictEqual(threats(two,'red').get(38),'opportunity')
+  strictEqual(threats(two,'black').get(38),'danger')
+  strictEqual(threats(setup({0:2,1:38,16:36,24:56,8:44}),'red').has(38),false)
+  // 黑車被红俥钉在将前，不能从 40 横移到 38 回吃。
+  strictEqual(threats(setup({0:40,1:38,16:36,24:76}),'red').get(38),'opportunity')
   strictEqual(threats(setup({20:85,16:49,1:47}),'red').has(47),false)
   strictEqual(threats(setup({20:85,16:49,1:47,27:58}),'red').get(47),'opportunity')
+})
+test('被将时只提示可吃的弃車，解将后恢复其它威胁',()=>{
+  const g=setup({0:75,16:68,24:27,11:36,20:85,4:3},'black')
+  ok(threats(g,'red').has(36))
+  const check=move(g,75,76)!
+  ok(check.checked)
+  deepStrictEqual([...threats(check,'red')],[[76,'opportunity']])
+  deepStrictEqual([...threats(check,'black')],[[76,'danger']])
+  const after=move(check,85,76)!
+  ok(threats(after,'red').has(36))
+})
+test('将军子无法被合法吃掉时只保留将帅警示，闪将不误标刚移开的子',()=>{
+  const g=setup({0:75,24:27,11:36,20:85,4:3,8:77},'black')
+  const check=move(g,75,76)!
+  ok(check.checked)
+  strictEqual(threats(check,'red').size,0)
+  const discovered=move(setup({0:49,1:67,4:3,20:85,16:50},'black'),67,48)!
+  ok(discovered.checked)
+  strictEqual(threats(discovered,'red').size,0)
 })
 test('推演 20 手再逐手撤回，实战的选中、历史和无吃子计数保持不变', () => {
   const seq = quietLine(21)

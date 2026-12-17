@@ -1,7 +1,7 @@
 <!-- 本地对局入口。选择时限与下方阵营，续局和新开局分开处理。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
-import { presets } from '../localMatch'
+import { presets, openingSeconds } from '../localMatch'
 defineProps<{ summary:string; warning:string }>()
 const emit = defineEmits<{ start:[preset:number,black:boolean]; resume:[]; settings:[] }>()
 const mode = ref(0)
@@ -29,7 +29,7 @@ const black = ref(false)
         <span>{{ summary }}</span>
         <button @click="emit('resume')">继续上一局</button>
       </div>
-      <fieldset><legend>对局时限</legend>
+      <fieldset><legend>对局时限 <span class="opening">首手 {{openingSeconds}} 秒{{presets[mode]?.sandbox ? '' : ' · 禁用沙盘'}}</span></legend>
         <div class="choices">
           <button v-for="(rule,i) in presets" :key="rule.name" :aria-pressed="mode===i" @click="mode=i">
             <strong>{{rule.name}}</strong><span>局 {{rule.minutes}} 分</span><span>步 {{rule.seconds}} 秒</span>
@@ -45,7 +45,7 @@ const black = ref(false)
       <p v-if="warning" role="alert">{{warning}}</p>
       <button class="primary begin" @click="emit('start',mode,black)">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v3.14</small>
+    <small>v3.14.1</small>
   </div>
 </template>
 
@@ -70,6 +70,7 @@ h2 {margin:0;font-size:clamp(26px,3vw,34px);letter-spacing:.09em}
 .sub {font-size:14px;color:#57675d;border-bottom:1px solid #ae93615c;padding-bottom:18px;margin-top:4px;letter-spacing:.06em}
 fieldset {padding:0;margin:22px 0 0;border:0;min-width:0}
 legend {padding:0;font-size:15px;font-weight:600;margin-bottom:10px}
+.opening {margin-left:6px;color:#815026;font-size:13px;font-weight:500}
 .choices button {flex:1;flex-direction:column;gap:1px;padding:13px 2px;border:1px solid #ae93616b;background:#fffaf1;color:#344942}
 .choices strong {font-size:17px;margin-bottom:4px}
 .choices span {font-size:13px;font-weight:400}

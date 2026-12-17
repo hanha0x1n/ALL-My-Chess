@@ -5,7 +5,16 @@ import { replay, stepsOf } from './record.ts'
 import { current, type Session } from './session.ts'
 import type { Side } from './pieces.ts'
 
+export const openingSeconds = 30
+export const returnSeconds = 10
 export const presets = [
+  { name:'慢棋', minutes:15, seconds:90, sandbox:true },
+  { name:'快棋', minutes:10, seconds:40, sandbox:true },
+  { name:'闪电棋', minutes:5, seconds:20, sandbox:false },
+] as const
+
+// 旧局沿用开局时约定的钟，避免升级时直接超时或丢掉超过 30 秒的历史首手。
+const oldPresets = [
   { name:'慢棋', minutes:15, seconds:60 },
   { name:'快棋', minutes:5, seconds:30 },
   { name:'闪电棋', minutes:1, seconds:10 },
@@ -27,6 +36,7 @@ export function readSettings(raw: string | null): Settings {
 }
 
 export interface Clock {
+  legacy?: true
   preset: number
   startBlack: boolean
   // 每个正式着法对应一个用时，长度始终比局面历史少一。
@@ -60,11 +70,18 @@ export function takeBack(c: Clock, now: number) {
   c.elapsed = elapsed
   c.since = now
 }
+function timing(c:Clock) {
+  return (c.legacy ? oldPresets : presets)[c.preset]!
+}
+// 棋谱为空才是全局首手。恢复、悔棋、落子及存档校验共用这条规则。
+function stepLimit(c:Clock, index:number) {
+  return 1000 * (index===0 && !c.legacy ? openingSeconds : timing(c).seconds)
+}
 export function clocks(c: Clock, turn: Side, now: number) {
-  const rule = presets[c.preset]!
+  const rule = timing(c)
   const left = { red:rule.minutes*60000, black:rule.minutes*60000 }
   c.spent.forEach((ms,i) => { left[i%2 ? 'black' : 'red'] -= ms })
-  const limit = rule.seconds*1000
+  const limit = stepLimit(c,c.spent.length)
   const used = timeUsed(c,now)
   const step = Math.max(0,limit-used)
   // 后台一次跨过两个截止时刻，先到期的限制决定判负原因。
@@ -78,13 +95,13 @@ export function formatTime(ms: number) {
   return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
 }
 export function mustReturn(turn:Side, bottom:Side, remaining:number) {
-  return remaining <= 0 || (turn === bottom && remaining <= 5000)
+  return remaining <= 0 || (turn === bottom && remaining <= returnSeconds*1000)
 }
 
 export function snapshot(session: Session, clock: Clock, flipped: boolean) {
   if (session.simulation || current(session).end || session.history.length !== clock.spent.length + 1)
     throw new Error('只能保存进行中的正式对局')
-  return JSON.stringify({ version:1, steps:stepsOf(session.history), clock, flipped })
+  return JSON.stringify({ version:clock.legacy ? 1 : 2, steps:stepsOf(session.history), clock, flipped })
 }
 
 export function restore(raw: string) {
@@ -92,17 +109,19 @@ export function restore(raw: string) {
   const c: Clock = data?.clock
   const steps = data?.steps
   const natural = (n:number) => Number.isSafeInteger(n) && n >= 0
-  if (data?.version !== 1 || !c || !natural(c.preset) || !presets[c.preset] ||
+  if (![1,2].includes(data?.version) || !c || !natural(c.preset) || !presets[c.preset] ||
       typeof c.startBlack !== 'boolean' || typeof data.flipped !== 'boolean' ||
       !Array.isArray(steps) || !Array.isArray(c.spent) || c.spent.length !== steps.length ||
       !natural(c.elapsed) || (c.since !== null && !natural(c.since))) throw new Error('存档格式错误')
-  const rule = presets[c.preset]!
+  if (data.version === 1) c.legacy = true
+  else delete c.legacy
+  const rule = timing(c)
   const used = [0,0]
   for (const [i,step] of steps.entries()) {
     const cost = c.spent[i]!
     used[i%2] = used[i%2]! + cost
     if (!isPosition(step?.from) || !isPosition(step?.to) || !natural(cost) ||
-        cost >= rule.seconds*1000 || used[i%2]! >= rule.minutes*60000) throw new Error('走子或计时记录错误')
+        cost >= stepLimit(c,i) || used[i%2]! >= rule.minutes*60000) throw new Error('走子或计时记录错误')
   }
   const session: Session = { history:replay(steps), selected:null, needsSelection:false }
   if (current(session).end) throw new Error('终局不能续下')

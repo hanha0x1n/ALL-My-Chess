@@ -5,31 +5,50 @@ import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, readSett
   restore, resume, settings, snapshot, takeBack } from '../src/localMatch.ts'
 import { choose, createSession, current, sandbox, undo } from '../src/session.ts'
 
-test('三档开局独立，每方独享局时，步时向上取整',()=>{
-  for(const [i,bank,limit] of [[0,900000,60000],[1,300000,30000],[2,60000,10000]] as const) {
+test('三档首手只有红方第一步 30 秒，之后双方分别按 90、40、20 秒',()=>{
+  for(const [i,bank,limit] of [[0,900000,90000],[1,600000,40000],[2,300000,20000]] as const) {
     const c=newClock(i,true,100)
     const t=clocks(c,'red',101)
     assert.equal(t.red,bank-1)
     assert.equal(t.black,bank)
-    assert.equal(t.step,limit-1)
-    assert.equal(formatTime(t.step),formatTime(limit))
+    assert.equal(t.step,29999)
+    assert.equal(formatTime(t.step),'00:30')
     assert.equal(clocks(c,'red',99).red,bank)
-    assert.equal(clocks(c,'red',100+limit).expired,'step-time')
+    assert.equal(clocks(c,'red',30100).expired,'step-time')
+    completeTurn(c,29100)
+    assert.equal(clocks(c,'black',29100).step,limit)
+    assert.equal(clocks(c,'black',29100+limit).expired,'step-time')
+    completeTurn(c,30100)
+    assert.equal(clocks(c,'red',30100).step,limit)
   }
 })
-test('只有落子切换时钟，悔棋不会给走子方补回已经用掉的时间',()=>{
+test('悔棋退回首手，已消耗的首手思考时间不退还',()=>{
   const c=newClock(2,false,0)
   completeTurn(c,4000)
-  assert.deepEqual(clocks(c,'black',6500),{red:56000,black:57500,step:7500,remaining:7500,expired:undefined})
+  assert.deepEqual(clocks(c,'black',6500),{red:296000,black:297500,step:17500,remaining:17500,expired:undefined})
   takeBack(c,6500)
-  assert.equal(clocks(c,'red',7500).step,5000)
-  assert.equal(clocks(c,'red',12500).expired,'step-time')
+  assert.equal(clocks(c,'red',7500).step,25000)
+  assert.equal(clocks(c,'red',32500).expired,'step-time')
+})
+test('闪电棋首手可用 29 秒，读档时不按后续 20 秒错误拒绝',()=>{
+  const c=newClock(2,false,0), session=createSession()
+  choose(session,64); choose(session,67); completeTurn(c,29000)
+  const raw=snapshot(session,c,false)
+  assert.equal(clocks(restore(raw).clock,'black',30000).step,19000)
+  const invalid=JSON.parse(raw)
+  invalid.clock.spent[0]=30000
+  assert.throws(()=>restore(JSON.stringify(invalid)))
+})
+test('旧版慢棋存档的历史首手超过 30 秒仍可续下',()=>{
+  const old=restore(JSON.stringify({version:1,clock:{...newClock(0,false,50000),spent:[49000]},steps:[{from:64,to:67}],flipped:false}))
+  assert.equal(clocks(old.clock,'black',50000).step,60000)
+  assert.equal(JSON.parse(snapshot(old.session,old.clock,false)).version,1)
 })
 test('后台一次跨过步时和局时，按最早截止时间结算',()=>{
   const c=newClock(2,false,0)
-  for(let i=1;i<=12;i++) completeTurn(c,i*9000)
-  assert.equal(clocks(c,'red',113999).remaining,1)
-  assert.equal(clocks(c,'red',114000).expired,'game-time')
+  for(let i=1;i<=30;i++) completeTurn(c,i*19000)
+  assert.equal(clocks(c,'red',584999).remaining,1)
+  assert.equal(clocks(c,'red',585000).expired,'game-time')
   assert.equal(clocks(c,'red',900000).expired,'game-time')
 })
 test('暂停重复触发不扣时，继续后从剩余时间起算',()=>{
@@ -39,9 +58,9 @@ test('暂停重复触发不扣时，继续后从剩余时间起算',()=>{
   resume(c,200000); resume(c,201000)
   assert.equal(clocks(c,'red',203000).step,26000)
 })
-test('沙盘在下方剩五秒时返回，另一侧仅超时才强退',()=>{
-  assert(!mustReturn('red','red',5001))
-  assert(mustReturn('black','black',5000))
+test('沙盘在下方剩十秒时返回，另一侧仅超时才强退',()=>{
+  assert(!mustReturn('red','red',10001))
+  assert(mustReturn('black','black',10000))
   assert(!mustReturn('red','black',1))
   assert(mustReturn('red','black',0))
 })
@@ -61,10 +80,10 @@ test('保存吃子后重建棋谱、身份、时间、朝向和悔棋历史',()=
   assert.throws(()=>snapshot(copy.session,c,false))
 })
 test('拒绝非法棋谱、缺失时间、负数、越界参数和已超时的历史着法',()=>{
-  const data={version:1,flipped:false,clock:{...newClock(2,false,10),spent:[123]},steps:[{from:64,to:67}]}
+  const data={version:2,flipped:false,clock:{...newClock(2,false,10),spent:[123]},steps:[{from:64,to:67}]}
   assert.equal(restore(JSON.stringify(data)).session.history.length,2)
-  for (const change of [{version:2},{flipped:2},{steps:[{from:64,to:47}]},{steps:[{from:64,to:90}]},
-    ...[{spent:[]},{spent:[-1]},{spent:[10000]},{preset:4},{since:-2},{elapsed:'1'}].map(o=>({clock:{...data.clock,...o}}))])
+  for (const change of [{version:3},{flipped:2},{steps:[{from:64,to:47}]},{steps:[{from:64,to:90}]},
+    ...[{spent:[]},{spent:[-1]},{spent:[30000]},{preset:4},{since:-2},{elapsed:'1'}].map(o=>({clock:{...data.clock,...o}}))])
     assert.throws(()=>restore(JSON.stringify({...data,...change})))
   assert.throws(()=>restore('{'))
 })
