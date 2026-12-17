@@ -4,6 +4,7 @@ import { isPosition } from './coordinates.ts'
 import { finished, move, start, type Game } from './game.ts'
 
 export interface Session {
+  simulation?: boolean
   history: Game[]
   selected: number | null
   needsSelection: boolean
@@ -12,6 +13,12 @@ export interface Session {
 // 每次重开产生独立棋子。第一份局面永远保留，因此步数是历史长度减一。
 export function createSession(): Session {
   return { history: [start()], selected: null, needsSelection: false }
+}
+
+// 沙盘只带入当前棋局，保留循环计数。之后的每一步、选择与悔棋栈都独立。
+export function sandbox(game: Game): Session {
+  const copy: Game = JSON.parse(JSON.stringify(game))
+  return { simulation: true, history: [copy], selected: null, needsSelection: false }
 }
 
 export function current(session: Session): Game {
@@ -41,7 +48,7 @@ export function choose(session: Session, at: number) {
 }
 
 export function canUndo(session: Session): boolean {
-  return session.history.length > 1 && !finished(current(session))
+  return session.history.length > 1 && (session.simulation === true || !finished(current(session)))
 }
 
 // 恢复整份局面，连同被吃的棋子、行棋方和上一步提示一起恢复。

@@ -26,7 +26,7 @@ body { margin:0 }
 main {
   width:min(100%, 590px);
   /* 纵向留出标题、提示与操作区。超小窗口允许滚动，保证棋子可点。 */
-  width:min(100%, 590px, max(280px, calc((var(--room) - 246px) * .9)));
+  width:min(100%, 590px, max(280px, calc((var(--room) - 272px) * .9)));
   display:grid;
   grid-template-columns: minmax(0,1fr);
   grid-template-areas: "brand" "turn" "board" "hint" "controls";
@@ -108,8 +108,11 @@ button svg {width:17px;height:17px;fill:currentColor}
 /* 短竖屏压缩留白，横屏手机让棋盘与控制区并排。 */
 @media(orientation:portrait) and (max-height:740px) {
   #app {--top:max(10px,env(safe-area-inset-top)); --bottom:max(12px,env(safe-area-inset-bottom))}
-  main {width:min(100%,max(280px,calc((var(--room) - 215px) * .9)));row-gap:8px}
+  main {width:min(100%,max(280px,calc((var(--room) - 242px) * .9)));row-gap:8px}
   .info {margin-top:0; padding:7px}
+}
+@media(orientation:portrait) and (max-height:620px) {
+  main {width:min(100%,max(280px,calc((var(--room) - 223px) * .9)))}
 }
 @media(max-width:380px) {
   main {row-gap:9px}
@@ -142,4 +145,15 @@ section.red .primary {background:#98261c}
 .warning { color:var(--verm); font-weight:bold }
 @media (orientation:portrait), (max-width:559px) {
   .actions.review { grid-template-columns:1fr 1fr 1.15fr }
+}
+
+.simulation .stamp {background:#975319}
+.simulation .status button {background:#89481a;color:#fff9eb}
+.info .legend {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 12px}
+.legend span {display:inline-flex;align-items:center;gap:5px}
+.legend span::before {content:'';width:9px;height:9px;border-radius:50%;background:#d33427}
+.legend span:nth-child(2)::before {background:#12954a}
+.legend span:nth-child(3)::before {background:#265080}
+@media(min-width:560px) and (orientation:landscape) {
+  .info .legend {justify-content:start;font-size:12px;column-gap:9px}
 }

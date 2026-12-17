@@ -1,22 +1,28 @@
-<!-- 普通对局的页面入口。显示轮次与提示，控制音效和结算弹窗。
-     棋盘上报点击编号，session.ts 管理选中与历史，game.ts 生成新局面。回放独立重算。 -->
+<!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，规则只在 game.ts 里执行。 -->
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue'
 import { playPiece } from './pieceSound'
 import Finale from './components/Finale.vue'
 import ChessBoard from './components/ChessBoard.vue'
+import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
-import { labels, legalMoves, endings, type Game } from './game'
-import { canUndo, choose, createSession, current, undo } from './session'
+import { labels, legalMoves, endings, type Game, type Side } from './game'
+import { canUndo, choose, createSession, current, sandbox, undo, type Session } from './session'
+import { notation } from './notation'
+import { canSuggest } from './boardView'
+import type { Step } from './rules/movement'
 
-// 同一份局面驱动棋盘、计数和提示，组件不单独保存棋子位置。
-const session = ref(createSession())
+// 实战不随界面模式切换而丢失。沙盘从第零步开始，只能退回自己的起点。
+const live = ref(createSession())
+const trial = ref<Session>()
+const session = computed(() => trial.value ?? live.value)
 const game = computed(() => current(session.value))
 const steps = computed(() => session.value.history.length - 1)
 const overlay = ref<HTMLDialogElement>()
 const playing = ref(false)
-
-// 实战和回放分开。退回实战时，保留原先的选择、悔棋历史和终局锁定。
+const flipped = ref(false)
+const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
+const illegal = ref(false)
 const frames = shallowRef<Game[]>([])
 const reviewing = computed(() => frames.value.length > 0)
 const cursor = ref(0)
@@ -24,16 +30,62 @@ const shown = computed(() => frames.value[cursor.value] ?? game.value)
 const selected = computed(() => reviewing.value ? null : session.value.selected)
 const targets = computed(() => selected.value === null ? [] :
   legalMoves(game.value, selected.value).map(step => step.to))
-const illegal = ref(false)
 
+// 支招只传一份副本。用户改变局面或离开模式时销毁旧任务，杜绝过期建议。
+const advice = shallowRef<Step>()
+const thinking = ref(false)
+const failed = ref(false)
+let worker: Worker | undefined
+let timeout: number | undefined
+function cancel() {
+  window.clearTimeout(timeout)
+  worker?.terminate()
+  worker = undefined
+  advice.value = undefined
+  thinking.value = failed.value = false
+  illegal.value = false
+}
+onUnmounted(cancel)
+function requestAdvice() {
+  if (reviewing.value || playing.value || !canSuggest(game.value,mine.value)) return
+  const stop = advice.value || thinking.value
+  cancel()
+  if (stop) return
+  const position = game.value
+  const fail = () => { cancel(); failed.value = true }
+  try {
+    const task = new Worker(new URL('./advice.worker.ts',import.meta.url),{type:'module'})
+    worker = task
+    thinking.value = true
+    task.onmessage = ({data}: MessageEvent<Step | undefined>) => {
+      if (worker !== task || game.value !== position) return
+      cancel()
+      if (!data || !legalMoves(position,data.from).some(m => m.to === data.to)) return fail()
+      advice.value = data
+    }
+    task.onerror = () => { if (task === worker) fail() }
+    timeout = window.setTimeout(fail,8000)
+    task.postMessage(JSON.parse(JSON.stringify(position)))
+  } catch { fail() }
+}
+function toggleTrial() {
+  if (playing.value || reviewing.value || (!trial.value && game.value.end)) return
+  cancel()
+  trial.value = trial.value ? undefined : sandbox(game.value)
+}
+function flip() {
+  cancel()
+  flipped.value = !flipped.value
+}
 function review() {
-  if (playing.value || !steps.value) return
+  if (playing.value || !steps.value || trial.value) return
+  cancel()
   cursor.value = 0
-  frames.value = replay(stepsOf(session.value.history))
+  frames.value = replay(stepsOf(live.value.history))
 }
 
+// 回放先显示手数和棋谱，再另行说明将军或终局，最后一手也能看到棋谱。
 const side = computed(() => shown.value.winner ?? shown.value.turn)
-const undoEnabled = computed(() => !playing.value && canUndo(session.value))
 const state = computed(() => {
   const g = shown.value
   if (g.winner) return labels[g.winner] + '获胜'
@@ -41,19 +93,23 @@ const state = computed(() => {
 })
 const hint = computed(() => {
   const g = shown.value
-  if (g.end) return endings[g.end] + ' · 本局已结束'
+  if (reviewing.value) return cursor.value && g.last ?
+    '第 ' + cursor.value + ' 手　' + notation(frames.value[cursor.value-1]!,g.last) : '开局 · 红方先行'
+  if (g.end) return endings[g.end] + ' · ' + (trial.value ? '模拟结束，可悔棋' : '本局已结束')
+  if (advice.value) return '建议走 ' + notation(g,advice.value) + ' · 点棋子继续'
+  if (thinking.value) return '正在计算推荐走法…'
+  if (failed.value) return '未能取得建议，请重试。'
   if (g.checked) return '将军！' + labels[g.turn] + '必须先应将。'
-  if (reviewing.value) return cursor.value ? '第 ' + cursor.value + ' 手' : '开局 · 红方先行'
   if (illegal.value) return '这一步不合法，请另选落点。'
   if (session.value.needsSelection) return '请先选择' + labels[g.turn] + '棋子。'
   const piece = g.pieces.find(p => p.at === selected.value)
-  if (!piece) return '请点选' + labels[g.turn] + '棋子。'
-  return '已选「' + piece.name + '」 · ' + (targets.value.length ? targets.value.length + ' 个合法落点' : '无合法落点')
+  if (piece) return '已选「' + piece.name + '」 · ' + (targets.value.length ? targets.value.length + ' 个合法落点' : '无合法落点')
+  return trial.value ? '沙盘推演 · 不影响实战' : '我执' + (flipped.value ? '黑' : '红') + ' · 请点选' + labels[g.turn] + '棋子'
 })
 
-// 选子和取消只触发拿放音效。走子成功后等待移动动画接近结束再播放落子声。
 function handlePoint(at: number) {
   if (playing.value || reviewing.value) return
+  cancel()
   const result = choose(session.value, at)
   illegal.value = result === 'illegal'
   if (illegal.value || result === 'ignored') return
@@ -62,78 +118,67 @@ function handlePoint(at: number) {
     return
   }
   playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
-  if (game.value.end === 'checkmate') play()
+  if (trial.value) return
+  if (game.value.end === 'checkmate') playing.value = true
   else if (game.value.end) nextTick(finish)
 }
-
-// 只有实际退回一步才发声，预览动画、开局和终局都不会误触发。
 function handleUndo() {
-  illegal.value = false
-  if (!playing.value && undo(session.value)) playPiece('undo')
+  cancel()
+  if (!playing.value && !reviewing.value && undo(session.value)) playPiece('undo')
 }
-
 function reset() {
-  illegal.value = false
-  session.value = createSession()
-}
-
-// 预览和实际绝杀共用一个动效，只有胜负状态能触发结算和锁盘。
-function play() {
-  if (game.value.end && game.value.end !== 'checkmate') return finish()
-  playing.value = true
+  cancel()
+  if (trial.value) trial.value = sandbox(current(live.value))
+  else live.value = createSession()
 }
 function finish() {
   playing.value = false
-  if (game.value.end) overlay.value?.showModal()
+  if (game.value.end && !trial.value) overlay.value?.showModal()
 }
-// 只关弹窗，保留终局供玩家查看。
 function returnToBoard() {
   overlay.value?.close()
 }
 </script>
 
 <template>
-  <main>
+  <main :class="{ simulation: trial }">
     <header>
-      <span class="stamp">弈</span>
-      <h1>中国象棋</h1>
-      <small>v2.12</small>
+      <span class="stamp">{{ trial ? '演' : '弈' }}</span>
+      <h1>{{ trial ? '沙盘推演' : '中国象棋' }}</h1>
+      <small>v2.12.1</small>
     </header>
     <div class="status" aria-live="polite">
       <strong :class="shown.end && !shown.winner ? null : side">{{ state }}</strong>
       <span v-if="reviewing">回放 <b>{{ cursor }}</b> / {{ steps }}</span>
       <template v-else>
-        <span>已行 <b>{{ steps }}</b> 步</span>
-        <button :disabled="!steps || playing" @click="review">棋谱回放</button>
+        <span>{{ trial ? '模拟' : '已行' }} <b>{{ steps }}</b> 步</span>
+        <button v-if="trial" @click="toggleTrial">返回实战</button>
+        <button v-else :disabled="!steps || playing" @click="review">本局回放</button>
       </template>
     </div>
-    <!-- 棋盘和绝杀效果共用同一块显示区域。 -->
     <div class="playfield">
       <div class="stage">
-        <ChessBoard :game="shown" :selected="selected" :targets="targets"
-          :playing="playing || reviewing" @choose="handlePoint" />
+        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice ? [] : targets"
+          :flipped="flipped" :advice="advice" :playing="playing || reviewing" @choose="handlePoint" />
         <Finale v-if="playing" @done="finish" />
       </div>
     </div>
     <div class="info">
       <p role="status" :class="{ warning: shown.checked && !shown.end }">{{ hint }}</p>
-      <p v-if="reviewing">仅查看棋谱，退出后回到原局面。</p>
-      <p v-else-if="game.end">棋盘已锁定，可回放或重新开始。</p>
-      <p v-else>绿点可走，金圈可吃。再点原棋可取消。</p>
+      <p v-if="reviewing">{{ shown.end ? endings[shown.end] + ' · ' + state : shown.checked ? '将军 · ' + labels[shown.turn] + '应将' : '仅查看棋谱，退出后回到原局面。' }}</p>
+      <p v-else-if="trial">只记录模拟走法，退出后返回原局面。</p>
+      <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
+      <p v-else class="legend"><span>己方受威胁</span><span>对方可吃</span><span>可走</span></p>
     </div>
     <div v-if="reviewing" class="actions review">
       <button :disabled="cursor === 0" @click="cursor--">上一步</button>
       <button :disabled="cursor === steps" @click="cursor++">下一步</button>
       <button class="primary" @click="frames = []">退出回放</button>
     </div>
-    <div v-else class="actions">
-      <button class="primary" :disabled="playing" @click="play">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5 20 12 6 20.5Z"/></svg>
-        {{ game.end === 'checkmate' ? '重播绝杀' : game.end ? '查看结果' : '预览绝杀' }}
-      </button>
-      <button :disabled="!undoEnabled" @click="handleUndo">悔棋</button>
-      <button :disabled="playing" @click="reset">重新开始</button>
-    </div>
+    <BoardActions v-else :trial="!!trial" :locked="playing" :ended="!!game.end"
+      :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"
+      :suggesting="thinking || !!advice" :flipped="flipped"
+      @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="reset" />
   </main>
   <dialog ref="overlay" aria-label="对局结果" @cancel.prevent="returnToBoard">
     <section v-if="game.end" :class="game.winner">

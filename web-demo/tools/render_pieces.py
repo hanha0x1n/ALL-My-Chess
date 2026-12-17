@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 out = Path(__file__).resolve().parents[1] / "public"
-faces = ["車馬象士将砲卒", "車馬相仕帅炮兵"]
+faces = ["車馬象士将砲卒", "俥傌相仕帅炮兵"]
 size = 192
 n = size * 3
 font = ImageFont.truetype("C:/Windows/Fonts/NotoSerifSC-VF.ttf", 430)

@@ -26,7 +26,7 @@ test('逐枚核对编号、阵营、种类、显示字和开局交叉点', () =>
   const kinds = 'rook horse elephant advisor general advisor elephant horse rook cannon cannon pawn pawn pawn pawn pawn'.split(' ')
   const expected = [
     ['black', '車馬象士将士象馬車砲砲卒卒卒卒卒', [0,1,2,3,4,5,6,7,8,19,25,27,29,31,33,35]],
-    ['red', '車馬相仕帅仕相馬車炮炮兵兵兵兵兵', [81,82,83,84,85,86,87,88,89,64,70,54,56,58,60,62]],
+    ['red', '俥傌相仕帅仕相傌俥炮炮兵兵兵兵兵', [81,82,83,84,85,86,87,88,89,64,70,54,56,58,60,62]],
   ] as const
   for (const [side, faces, points] of expected) {
     points.forEach((at, i) => {
