@@ -1,7 +1,7 @@
 <!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，规则只在 game.ts 里执行。 -->
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue'
-import { playPiece } from './pieceSound'
+import { cancelPendingPlaces, playPiece } from './pieceSound'
 import Finale from './components/Finale.vue'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
@@ -30,7 +30,6 @@ const reviewing = computed(() => inReplay.value && !trial.value)
 const cursor = ref(0)
 const frame = computed(() => frames.value[cursor.value])
 const shown = computed(() => reviewing.value ? frame.value! : game.value)
-let entryFlipped = false
 // 只允许正式终局回放，关闭结算弹窗不会重新开放翻转。
 const canReview = computed(() => !!current(live.value).end &&
   !trial.value && !playing.value && !reviewing.value)
@@ -78,24 +77,38 @@ function requestAdvice() {
 function toggleTrial() {
   if (playing.value || (!trial.value && shown.value.end)) return
   cancel()
-  if (trial.value) {
-    trial.value = undefined
-    flipped.value = entryFlipped
-  } else {
-    entryFlipped = flipped.value
-    trial.value = sandbox(shown.value)
-  }
+  cancelPendingPlaces()
+  // 沙盘沿用入口视角，整个推演过程都不能切换执棋方。
+  trial.value = trial.value ? undefined : sandbox(shown.value)
 }
 function flip() {
-  if (playing.value || reviewing.value || game.value.end) return
+  if (playing.value || trial.value || reviewing.value || game.value.end) return
   cancel()
   flipped.value = !flipped.value
 }
 function review() {
   if (!canReview.value) return
+  cancelPendingPlaces()
   cancel()
   cursor.value = 0
   frames.value = replay(stepsOf(live.value.history))
+}
+
+// 实战、沙盘和回放共用落子时机。关闭动画时立即发声。
+function playLanding() {
+  playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
+}
+// 仅用户实际切换了一手时发声，进出回放和沙盘均不算走棋。
+function stepReplay(delta: -1 | 1) {
+  const next = cursor.value + delta
+  if (!reviewing.value || !frames.value[next]) return
+  cursor.value = next
+  if (delta === 1) playLanding()
+  else playPiece('undo')
+}
+function exitReplay() {
+  cancelPendingPlaces()
+  frames.value = []
 }
 
 // 记谱和颜色都取走子前的行棋方。走子后的 turn 只用于提示谁需要应将。
@@ -140,7 +153,7 @@ function handlePoint(at: number) {
     playPiece(result === 'selected' ? 'lift' : 'place')
     return
   }
-  playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
+  playLanding()
   if (trial.value) return
   if (game.value.end === 'checkmate') playing.value = true
   else if (game.value.end) nextTick(finish)
@@ -151,6 +164,7 @@ function handleUndo() {
 }
 function reset() {
   cancel()
+  cancelPendingPlaces()
   if (trial.value) trial.value = sandbox(trial.value.history[0]!)
   else live.value = createSession()
 }
@@ -168,7 +182,7 @@ function returnToBoard() {
     <header>
       <span class="stamp">{{ trial ? '演' : '弈' }}</span>
       <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : '中国象棋' }}</h1>
-      <small>v2.12.3</small>
+      <small>v2.12.4</small>
     </header>
     <div v-if="reviewing" class="status replay-status" aria-live="polite">
       <strong v-if="played" :class="played.side">第 {{ cursor }} 手 · {{ played.text }}</strong>
@@ -199,10 +213,10 @@ function returnToBoard() {
       <p v-else class="legend"><span>己方受威胁</span><span>对方可吃</span><span>可走</span></p>
     </div>
     <div v-if="reviewing" class="actions review">
-      <button :disabled="cursor === 0" @click="cursor--">上一步</button>
-      <button :disabled="cursor === steps" @click="cursor++">下一步</button>
+      <button :disabled="cursor === 0" @click="stepReplay(-1)">上一步</button>
+      <button :disabled="cursor === steps" @click="stepReplay(1)">下一步</button>
       <button class="primary" :disabled="!!shown.end" @click="toggleTrial">沙盘</button>
-      <button @click="frames = []">退出回放</button>
+      <button @click="exitReplay">退出回放</button>
     </div>
     <BoardActions v-else :trial="!!trial" :locked="playing" :ended="!!game.end"
       :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"

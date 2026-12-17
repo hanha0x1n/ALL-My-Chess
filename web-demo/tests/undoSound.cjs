@@ -1,4 +1,4 @@
-// 在真实的 Web Audio 播放节点上观察音效，不替换实际声音。检查空悔、快悔和终局。
+// 在真实的 Web Audio 播放节点上观察音效，不替换实际声音。检查悔棋、终局和回放的播放时机。
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -65,7 +65,47 @@ async function run() {
       await hit(page.getByRole('button',{name:'返回棋盘'}))
       await events()
       await disabled()
-      console.log(touch?'touch':'mouse','undo OK, 140 ms, peak',peak.toFixed(3))
+      // 进入回放、首尾越界和进出沙盘均不产生音效。
+      const button = name => page.getByRole('button',{name,exact:true})
+      await page.waitForTimeout(260)
+      await hit(button('本局回放'))
+      await button('上一步').evaluate(el=>el.click())
+      assert.deepEqual(await events(),[])
+      await hit(button('下一步'))
+      await page.waitForTimeout(240)
+      assert.deepEqual(await events(),[180])
+      assert(await page.evaluate(()=>lastSound.getChannelData(0).some(x=>Math.abs(x)>.05)))
+      await hit(button('沙盘'))
+      await hit(button('返回回放'))
+      assert.deepEqual(await events(),[])
+      await hit(button('上一步'))
+      assert.deepEqual(await events(),[140])
+      // 在落子动画结束前立刻返回，过时的声音应当取消。
+      async function quickChange(label) {
+        await page.evaluate(async name=>{
+          const click = text=>Array.from(document.querySelectorAll('.review button'))
+            .find(b=>b.textContent===text).click()
+          click('下一步')
+          await Promise.resolve()
+          click(name)
+        },label)
+      }
+      await quickChange('上一步')
+      assert.deepEqual(await events(),[180,'stop',140])
+      await quickChange('沙盘')
+      assert.deepEqual(await events(),[180,'stop'])
+      await hit(button('返回回放'))
+      await quickChange('退出回放')
+      assert.deepEqual(await events(),[180,'stop'])
+      // 关闭动画后连走到将死，最后一手也只响一次。
+      await page.emulateMedia({reducedMotion:'reduce'})
+      await hit(button('本局回放'))
+      for(let i=0;i<7;i++) await hit(button('下一步'))
+      assert(await button('下一步').isDisabled())
+      await button('下一步').evaluate(el=>el.click())
+      await hit(button('退出回放'))
+      assert.deepEqual(await events(),Array(7).fill(180))
+      console.log(touch?'touch':'mouse','undo OK, 140 ms, peak',peak.toFixed(3),'replay forward/back, bounds, fast changes and reduced motion OK')
       await page.close()
     }
   } finally {
