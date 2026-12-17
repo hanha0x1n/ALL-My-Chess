@@ -2,9 +2,12 @@
 import { test } from 'node:test'
 import { strictEqual, deepStrictEqual, ok, throws } from 'node:assert'
 import { start, move, legalMoves, type Game } from '../src/game.ts'
+import { moveHints } from '../src/boardView.ts'
+import { suggest } from '../src/advice.ts'
+import { newClock, restore, snapshot } from '../src/localMatch.ts'
 import { replay, stepsOf } from '../src/record.ts'
 import { newChases, countedPlies, positionKey, repetition, type TurnRecord } from '../src/rules/adjudication.ts'
-import { choose, createSession, current, undo } from '../src/session.ts'
+import { choose, createSession, current, sandbox, undo } from '../src/session.ts'
 import { quietLine, redMate, blackMate, setup } from './positions.ts'
 
 const play = (g: Game, seq: number[]) => replay(Array.from({length:seq.length/2},(_,i)=>({
@@ -57,13 +60,65 @@ test('R11 中炮往返两轮，第三次同形判和，锁盘并可重放', () =
   deepStrictEqual(replay(stepsOf(s.history)),s.history)
 })
 
-test('R11 单方长将负，同一将军局面只出现两次仍可继续', () => {
-  const g = setup({20:86,16:12})
+test('R11 单方长将只禁责任方下一手将军，改用另一条线将军也受限', () => {
   const seq = [12,13,4,3,13,12,3,4]
-  const frames = play(g,seq.concat(seq))
-  strictEqual(frames[4]!.end,undefined)
-  strictEqual(frames.at(-1)!.end,'long-check')
-  strictEqual(frames.at(-1)!.winner,'black')
+  for (const side of ['red','black'] as const) {
+    const g = side==='red' ? setup({20:86,16:12}) : setup({4:3,20:85,0:77},'black')
+    const at = (n:number) => side==='red' ? n : 89-n
+    const frames = play(g,seq.concat(seq).map(at))
+    strictEqual(frames[4]!.mustVary,undefined)
+    const limited=frames.at(-1)!
+    strictEqual(limited.end,undefined)
+    strictEqual(limited.winner,undefined)
+    strictEqual(limited.mustVary,side)
+    const hints=moveHints(limited,at(12))
+    for (const to of [13,3]) {
+      strictEqual(hints.has(at(to)),false)
+      strictEqual(move(limited,at(12),at(to)),undefined)
+    }
+    ok(hints.has(at(21)))
+    const suggestion=suggest(limited)!
+    strictEqual(move(limited,suggestion.from,suggestion.to)?.checked,false)
+    const next=move(limited,at(12),at(21))!
+    strictEqual(next.mustVary,undefined)
+    strictEqual(next.end,undefined)
+    deepStrictEqual(replay(stepsOf(frames),g),frames)
+  }
+})
+
+test('R11 第三次同形发生在将军手，防守方仍可应将',()=>{
+  const g=setup({20:86,16:13},'black')
+  const seq=[4,3,13,12,3,4,12,13]
+  const pending=play(g,seq.concat(seq)).at(-1)!
+  strictEqual(pending.turn,'black')
+  strictEqual(pending.mustVary,'red')
+  const reply=move(pending,4,3)!
+  strictEqual(reply.mustVary,'red')
+  strictEqual(move(reply,13,12),undefined)
+  ok(move(reply,13,22))
+})
+
+test('R11 实战拒绝长将不换手、不写记录，沙盘、保存、恢复与悔棋同样执行',()=>{
+  const s=createSession()
+  for (const n of [64,46,5,13,46,50,13,21,54,45,25,16,56,47,16,14,50,49,4,5,49,50,5,4,50,49,4,5,49,50,5,4]) choose(s,n)
+  const c=newClock(0,false,0)
+  c.spent=Array(16).fill(1)
+  const restored=restore(snapshot(s,c,false)).session
+  for(const session of [restored,sandbox(current(s)),s]) {
+    const frame=current(session), count=session.history.length
+    strictEqual(frame.mustVary,'red')
+    strictEqual(choose(session,50),'selected')
+    strictEqual(choose(session,49),'long-check')
+    strictEqual(current(session),frame)
+    strictEqual(session.history.length,count)
+    strictEqual(session.selected,50)
+    strictEqual(choose(session,51),'moved')
+    strictEqual(current(session).mustVary,undefined)
+    ok(undo(session))
+    strictEqual(current(session).mustVary,'red')
+  }
+  ok(undo(s))
+  strictEqual(current(s).mustVary,undefined)
 })
 
 test('R11 红车逐着追同一匹无根黑马判红负，换边镜像判黑负', () => {
@@ -107,7 +162,7 @@ test('R11 双方长将、互捉与各捉不同子判和，单方长将优先于�
   strictEqual(sample([1],[2],true,true)?.end,'repetition')
   strictEqual(sample([1],[2])?.end,'repetition')
   strictEqual(sample([1,2],[])?.end,'repetition')
-  strictEqual(sample([1],[2],true,false)?.winner,'black')
+  deepStrictEqual(sample([1],[2],true,false),{mustVary:'red'})
 })
 
 test('R11 限着的将军计数按双方分别封顶十次，兵前进照计，吃子才清零', () => {

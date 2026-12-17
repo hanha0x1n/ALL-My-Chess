@@ -220,6 +220,38 @@ async function sequence(browser, url, touch) {
   assert.deepEqual(await check(0,32,null,red),initial)
   assert(await button('悔棋').isDisabled())
 
+  // 红俥移到有傌保护的位置，黑砲隔炮可吃。翻转时威胁灯交换颜色。
+  for (const n of [82,63,0,9,81,82]) await at(n)
+  assert(await page.locator('.danger[data-piece-id="16"] .light').isVisible())
+  await hit(button('翻转'))
+  assert(await page.locator('.opportunity[data-piece-id="16"] .light').isVisible())
+  await hit(button('翻转'))
+  await read(page)
+  assert(await page.locator('.danger[data-piece-id="16"] .light').isVisible())
+  await page.screenshot({path:path.join(out,touch?'rook-touch.png':'rook-mouse.png')})
+  await hit(button('重来'))
+  await hit(button('确认'))
+
+  // 红炮往返将军，黑将合法应将形成第三次同形。只限制红方下一步。
+  for (const n of [64,46,5,13,46,50,13,21,54,45,25,16,56,47,16,14,50,49,4,5,49,50,5,4,50,49,4,5,49,50,5,4]) await at(n)
+  assert.match(await page.locator('.info').innerText(),/长将请变招/)
+  await at(50)
+  assert.equal(await page.locator('.legal[data-at="49"]').count(),0)
+  assert.equal(await page.locator('.legal[data-at="51"]').count(),1)
+  const limited=await read(page)
+  await at(49)
+  assert.equal(await page.locator('.toast').innerText(),'长将请变招')
+  assert.deepEqual(await read(page),limited)
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  await page.screenshot({path:path.join(out,touch?'vary-touch.png':'vary-mouse.png')})
+  await at(51)
+  assert.equal((await read(page)).steps,17)
+  assert.doesNotMatch(await page.locator('.info').innerText(),/长将/)
+  await hit(button('悔棋'))
+  assert.match(await page.locator('.info').innerText(),/长将请变招/)
+  await hit(button('重来'))
+  await hit(button('确认'))
+
   // 退砲时同一条线有根为绿，无根为红。核实圆点的实际颜色和落子后的威胁灯。
   for (const n of [[70,52],[19,22],[64,65],[1,18],[65,70],[25,70],[52,53],[22,58],[88,69],[7,26],[69,58],[31,40],[89,88]].flat()) await at(n)
   await at(70)

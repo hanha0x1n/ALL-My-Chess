@@ -7,10 +7,10 @@ export const orient = (at: number, flipped = false) => flipped ? POINT_COUNT - 1
 export const canSuggest = (g: Game, mine: Side) => !finished(g) && g.turn === mine
 
 // 威胁灯关注现局。逐一检验真实吃法，只要能合法回吃，就不因多子围攻而亮灯。
-function exposed(g: Game, at: number, side: Side) {
+function exposed(g: Game, at: number, side: Side, ignoreRoot = false) {
   return attackers(g.pieces, at, opposite(side)).some(piece => {
     const info = captureInfo(g.pieces, piece.at, at)
-    return info !== undefined && info.replies.length === 0
+    return info !== undefined && (ignoreRoot || info.replies.length === 0)
   })
 }
 
@@ -27,7 +27,8 @@ export function moveHints(game: Game, from: number): MoveHints {
   return hints
 }
 
-// 被将时只检查上一手直接将军的子。被将的将帅由 ChessBoard 独立警示。
+// 将帅警示优先，被将时只额外检查上一步直接将军的子。
+// 俥和車只要能被合法吃到就亮灯。此例外不改变落点颜色或长捉判定。
 export function threats(g: Game, mine: Side) {
   const lights = new Map<number,'danger'|'opportunity'>()
   if (finished(g)) return lights
@@ -38,7 +39,7 @@ export function threats(g: Game, mine: Side) {
     targets = attackers(g.pieces,king.at,opposite(g.turn)).filter(p=>p.at===g.last!.to)
   }
   for (const p of targets) {
-    if (p.kind !== 'general' && exposed(g,p.at,p.side)) {
+    if (p.kind !== 'general' && exposed(g,p.at,p.side,p.kind === 'rook')) {
       lights.set(p.at, p.side===mine ? 'danger' : 'opportunity')
     }
   }
