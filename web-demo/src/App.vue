@@ -26,7 +26,7 @@ const overlay = ref<HTMLDialogElement>()
 const playing = ref(false)
 const flipped = ref(false)
 const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
-const illegal = ref(false)
+const toast = ref('')
 let toastTimer: number
 const frames = shallowRef<Game[]>([])
 // 回放期间允许临时进入沙盘。保留原帧和游标，只有当前显示回放时才锁定棋盘。
@@ -267,7 +267,7 @@ function cancel() {
   advice.value = undefined
   thinking.value = failed.value = false
   clearTimeout(toastTimer)
-  illegal.value = false
+  toast.value = ''
 }
 onUnmounted(cancel)
 function requestAdvice() {
@@ -358,6 +358,7 @@ const hint = computed(() => {
     return '目前只支持查看本次对局'
   }
   if (g.end) return endings[g.end] + ' · ' + (trial.value ? '模拟结束，可悔棋' : '本局已结束')
+  if (g.mustVary === g.turn && !advice.value) return g.checked ? '长将请变招 · 请应将且不要反将' : '长将请变招'
   if (advice.value) return '建议走 ' + notation(g,advice.value) + ' · 点棋子继续'
   if (thinking.value) return '正在计算推荐走法…'
   if (failed.value) return '未能取得建议，请重试。'
@@ -373,9 +374,10 @@ function handlePoint(at: number) {
   cancel()
   message.value = ''
   const result = choose(session.value, at)
-  if (result === 'illegal') {
-    illegal.value = true
-    toastTimer = window.setTimeout(() => { illegal.value = false }, 1600)
+  if (result === 'illegal' || result === 'long-check') {
+    toast.value = result === 'long-check' ? '长将请变招' :
+      game.value.checked ? '这一步不合法，请先解将' : '这一步不合法，请另选落点'
+    toastTimer = window.setTimeout(() => { toast.value = '' }, 1600)
     return
   }
   if (result === 'ignored') return
@@ -448,15 +450,15 @@ function returnToBoard() {
           :flipped="flipped" :advice="advice" :playing="playing || reviewing" @choose="handlePoint">
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
-        <span v-if="illegal" class="toast" role="status">{{ shown.checked ? '这一步不合法，请先解将' : '这一步不合法，请另选落点' }}</span>
+        <span v-if="toast" class="toast" role="status">{{ toast }}</span>
         <Finale v-if="playing" @done="finish" />
       </div>
     </div>
     <div class="info">
-      <p role="status" :class="{ warning: !!message || (!reviewing && shown.checked && !shown.end) }">{{ message || hint }}</p>
+      <p role="status" :class="{ warning: !!message || (!reviewing && (shown.checked || shown.mustVary === shown.turn) && !shown.end) }">{{ message || hint }}</p>
       <p v-if="warning" role="alert">{{ warning }}</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
-      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>走后可能被吃</span></p>
+      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>被吃后无法回吃</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>

@@ -1,7 +1,7 @@
 // 管理普通对局的选子、换选、取消、历史和悔棋。
 // 页面只负责把点击交给这里，再按结果播放音效或弹出结算。
 import { isPosition } from './coordinates.ts'
-import { finished, move, start, type Game } from './game.ts'
+import { finished, forbiddenCheck, move, start, type Game } from './game.ts'
 
 export interface Session {
   simulation?: boolean
@@ -41,7 +41,7 @@ export function choose(session: Session, at: number) {
 
   // 空点或对方棋子都是候选落点。只在成功生成新局面时换手和计步。
   const next = move(game, session.selected, at)
-  if (!next) return 'illegal'
+  if (!next) return forbiddenCheck(game, session.selected, at) ? 'long-check' : 'illegal'
   session.history.push(next)
   session.selected = null
   return 'moved'

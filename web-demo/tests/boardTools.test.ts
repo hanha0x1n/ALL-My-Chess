@@ -127,7 +127,49 @@ test('落点区分直接回吃、安全平炮和非法点，计算不改变实�
   deepStrictEqual(g,start())
 })
 test('走后才判断空点风险，排除被牵制的攻击和送将走法',()=>{
-  strictEqual(moveHints(setup({0:2,16:36,24:56}),36).get(38),'risky')
+  strictEqual(moveHints(setup({0:2,16:36}),36).get(38),'risky')
+  strictEqual(moveHints(setup({0:2,16:36,24:56}),36).get(38),'safe')
   strictEqual(moveHints(setup({0:40,1:38,16:36,24:76}),36).get(38),'safe')
   strictEqual(moveHints(setup({20:85,16:49,1:47}),49).has(47),false)
+})
+
+test('黑砲退底线有車和馬保护，退到相邻无根点仍有风险',()=>{
+  // 用十三手合法走法还原反馈局面。7 号点能被红俥吃到，黑車与黑馬分别能回吃。
+  let g=start()
+  for (const [from,to] of [[70,52],[19,22],[64,65],[1,18],[65,70],[25,70],[52,53],[22,58],[88,69],[7,26],[69,58],[31,40],[89,88]] as const)
+    g=move(g,from,to)!
+  const hints=moveHints(g,70)
+  strictEqual(hints.size,16)
+  strictEqual(hints.get(7),'safe')
+  strictEqual(hints.get(16),'risky')
+  const after=move(g,70,7)!
+  const taken=move(after,88,7)!
+  ok(move(taken,8,7))
+  ok(move(taken,26,7))
+  strictEqual(threats(after,'black').has(7),false)
+  strictEqual(threats(move(g,70,16)!,'black').get(16),'danger')
+})
+test('单車生根可退砲，保护子若被牵制则不能充当真根',()=>{
+  strictEqual(moveHints(setup({8:8,10:70,24:88},'black'),70).get(7),'safe')
+  strictEqual(moveHints(setup({10:70,24:88},'black'),70).get(7),'risky')
+  // 56 号俥若向上回吃，会放开 54 号黑車对 58 号帅的攻击。
+  strictEqual(moveHints(setup({0:2,4:3,8:54,16:36,20:58,24:56}),36).get(38),'risky')
+})
+
+test('俥和車有根也亮灯，翻转交换颜色，落点仍按有根标绿',()=>{
+  for (const side of ['red','black'] as const) {
+    const g=side==='red' ? setup({0:2,16:36,24:56}) : setup({16:20,0:36,8:56},'black')
+    strictEqual(moveHints(g,36).get(38),'safe')
+    const next=move(g,36,38)!
+    strictEqual(threats(next,side).get(38),'danger')
+    strictEqual(threats(next,next.turn).get(38),'opportunity')
+  }
+})
+test('被将时压低无关的車灯，仍能提示有根且可被吃的将军車',()=>{
+  const g=setup({0:75,8:77,16:67,24:27,11:36,20:85,4:3},'black')
+  const check=move(g,75,76)!
+  ok(check.checked)
+  deepStrictEqual([...threats(check,'red')],[[76,'opportunity']])
+  const taken=move(check,67,76)!
+  ok(move(taken,77,76))
 })

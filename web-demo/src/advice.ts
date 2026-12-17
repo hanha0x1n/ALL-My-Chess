@@ -33,7 +33,7 @@ export function suggest(game: Game): Step | undefined {
     if (next.winner === game.turn) return step
     let worst = next.end ? (next.winner ? -win : 0) : win
     if (!next.end) {
-      for (const reply of candidates(next)) {
+      for (const reply of next.mustVary === next.turn ? legalMoves(next) : candidates(next)) {
         const after = simulate(next,reply.from,reply.to)!
         // 对方若能一步将死或困毙，不能只看子力收益。
         let result = evaluate(after,game.turn)

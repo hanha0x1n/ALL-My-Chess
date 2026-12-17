@@ -3,8 +3,10 @@
 import { attackers, captureInfo, crossedRiver, opposite, type Position } from './movement.ts'
 import type { Piece, Side } from '../pieces.ts'
 
-export type End = 'checkmate' | 'stalemate' | 'long-check' | 'long-chase' | 'repetition' | 'no-capture' | 'material'
-export type Result = { end: End; winner?: Side }
+export type End = 'checkmate' | 'stalemate' | 'long-chase' | 'repetition' | 'no-capture' | 'material'
+// 单方长将是一次变招要求，不产生胜负。双方同级循环与单方长捉仍按原规则处理。
+export type Result = { end: End; winner?: Side; mustVary?: never }
+  | { mustVary: Side; end?: never; winner?: never }
 export interface TurnRecord {
   before: string
   side: Side
@@ -57,7 +59,8 @@ export function repetition(records: TurnRecord[], key: string): Result | undefin
     const black = severity(cycle.filter(t => t.side === 'black'))
     if (red === black) return { end: 'repetition' }
     const offender = red > black ? 'red' : 'black'
-    return { end: Math.max(red,black) === 2 ? 'long-check' : 'long-chase', winner: opposite(offender) }
+    if (Math.max(red,black) === 2) return { mustVary: offender }
+    return { end: 'long-chase', winner: opposite(offender) }
   }
 }
 
@@ -74,6 +77,7 @@ export function adjudicate(pos: Position, records: TurnRecord[]): Result | undef
     return { end: 'material' }
   }
   const repeat = repetition(records, positionKey(pos))
-  if (repeat) return repeat
+  if (repeat?.end) return repeat
   if (countedPlies(records) >= 100) return { end: 'no-capture' }
+  return repeat
 }
