@@ -2,6 +2,7 @@
      点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
+import { usePieceAtlas } from '../pieceAtlas'
 import { orient, threats, type MoveHints } from '../boardView'
 import type { Step } from '../rules/movement'
 import { hitsPoint } from '../pointHit'
@@ -38,6 +39,7 @@ const cells = computed(() => {
   for (const piece of props.game.pieces) points[piece.at] = piece
   return points.map((_,i) => ({ at:screen(i), piece:points[screen(i)] }))
 })
+const atlas = usePieceAtlas()
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 
 // 程序行列从 0 开始，给屏幕阅读器的描述从 1 开始。
@@ -70,7 +72,7 @@ function describe(at: number, piece?: Piece) {
         <circle :cx="route.x2" :cy="route.y2" r=".45" fill="#ffce5540" stroke="#fff29b" stroke-width=".08"/>
       </svg>
       <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
-      <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece"
+      <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece" :atlas="atlas"
         :flipped="flipped" :light="lights.get(piece.at)"
         :destination="advice?.from === piece.at ? screen(advice.to) : undefined"
         :selected="selected === piece.at" :recent="showRecent !== false && game.last?.to === piece.at" />

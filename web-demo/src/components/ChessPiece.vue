@@ -5,7 +5,7 @@ import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
 import type { Piece } from '../pieces'
 
-defineProps<{ piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
+defineProps<{ atlas: string; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
 
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 // 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
@@ -27,7 +27,8 @@ function pieceTransform(at: number) {
       '--origin': pieceTransform(orient(piece.at,flipped)),
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
-    <span class="disc" :style="{ backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
+    <span v-if="!atlas" class="disc lettering">{{ piece.name }}</span>
+    <span v-else class="disc" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
   </div>
 </template>
 
@@ -39,13 +40,17 @@ function pieceTransform(at: number) {
 }
 .disc {
   width:88%; aspect-ratio:1;
-  background:url('/pieces.png') 0 0 / 700% 200% no-repeat;
+  background:0 0 / 700% 200% no-repeat;
   filter:drop-shadow(.15cqw .6cqw .34cqw #27160580);
   transition:transform .15s ease-in, filter .15s ease-in;
 }
-@media (max-resolution:1.5dppx) {
-  .disc { background-image:url('/pieces-small.png') }
+.lettering {
+  display:grid; place-items:center; border-radius:50%; border:.28cqw solid #87512b;
+  box-shadow:inset 0 0 0 .45cqw #f7d494, inset 0 0 0 .62cqw currentColor, 0 .4cqw #804619;
+  background:radial-gradient(circle at 40% 28%,#fff4d3,#f4c279); color:#231912;
+  font:bold 6.2cqw/1 var(--brush);
 }
+.red .lettering { color:#ae261c }
 .red .disc { background-position-y:100% }
 /* 棋子平移时先保持悬空，最后一段再着盘。 */
 .recent:not(.selected) .disc { transition-delay:.08s }
