@@ -255,3 +255,32 @@ button {-webkit-tap-highlight-color:transparent}
  .menu-items button,.setting,.sheet .wide {padding-block:7px}
  .sheet h2 {margin:0 0 6px;font-size:22px}
 }
+
+/* 局内短报位于河界，点击直接穿透到落点。背景乐与语音各自可控。 */
+.call {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;
+  pointer-events:none;white-space:nowrap;color:#ffe4a0;text-shadow:0 2px 2px #321707;
+  font:900 clamp(21px,4.3vmin,35px)/1.18 var(--brush);padding:.21em .68em .25em;
+  background:linear-gradient(112deg,#342415ed,#793711f5 49%,#321e10f0);
+  border:1px solid #fad185;border-radius:50px;box-shadow:0 3px 10px #50220d66,inset 0 0 0 3px #522d17}
+@media(prefers-reduced-motion:no-preference){
+ .call {animation:imprint .2s ease-out both}
+ @keyframes imprint {from{opacity:.1;transform:translate(-50%,-50%) scale(1.28)}}
+}
+.themes {display:flex;gap:10px;margin-bottom:5px}
+.themes button {flex:1;gap:8px;padding:12px 2px;font-size:15px;background:#fbf6e8}
+.themes [aria-pressed=true] {background:#e1ecdd;border-color:#275d52;box-shadow:inset 0 0 0 1px #275d52;font-weight:700}
+.themes i {width:20px;height:20px;border-radius:50%;border:2px solid #996335;background:radial-gradient(circle at 40% 35%,#fff2c3,#df9448)}
+.themes button+button i {background:radial-gradient(circle at 40% 35%,white,#86bdb1);border-color:#3a7663}
+.sheet .audio-note {font-size:13px;color:#53625a;margin:10px 0 0}
+/* 青瓷套装复用坐标和棋子身份，只换背景、棋框、棋面和棋子材质。沙盘保留独立配色。 */
+:root.jade {--ink:#0a5046;background:radial-gradient(ellipse at 70% 20%,#f3f5db99,transparent 60%),
+  repeating-linear-gradient(118deg,#466d5510 0 2px,transparent 2px 31px),linear-gradient(145deg,#e4efdb,#9bc7bb 75%,#709d92) fixed}
+.jade main:not(.simulation) .frame {background:linear-gradient(125deg,#9acaba,#265348 35%,#164d45 75%,#7fbbaa);
+ box-shadow:inset 0 0 0 2px #204837,inset 0 0 0 4px #d4e3bd,0 5px 0 #173e38,0 18px 35px #174a433d}
+.jade main:not(.simulation) .board {color:#3f7169;background:radial-gradient(ellipse at 40% 40%,#eff5d9,#bcdaca 85%);box-shadow:inset 0 0 20px #447e6b55}
+.jade .token .disc {background:radial-gradient(circle at 36% 30%,#fffef3,#e4f3e6 52%,#9bc6b4 84%,#638e82) !important;
+  display:grid;place-items:center;border-radius:50%;border:.27cqw solid #51766d;
+  box-shadow:inset 0 0 0 .44cqw #edffef,inset 0 0 0 .64cqw #619180,0 .44cqw #3d7165;
+  color:#112f30;font:900 6cqw/1 var(--brush);text-shadow:0 1px #fff}
+.jade .token.red .disc {color:#a6261c}
+.jade .disc[data-label]::before {content:attr(data-label)}
