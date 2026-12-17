@@ -23,12 +23,12 @@ test('木质棋面俥傌，回放按本方记路，斜走写落点路数', () =>
   strictEqual(notation(g,{from:64,to:67}),'炮八平五')
   strictEqual(notation(g,{from:54,to:45}),'兵九进一')
   strictEqual(notation(setup({16:45}),{from:45,to:51}),'車九平三')
-  strictEqual(notation(setup({0:27},'black'),{from:27,to:9}),'車1退2')
-  strictEqual(notation(g,{from:1,to:20}),'马2进3')
+  strictEqual(notation(setup({0:27},'black'),{from:27,to:9}),'車一退二')
+  strictEqual(notation(g,{from:1,to:20}),'马二进三')
 })
 test('同路棋子以前后区分，方向跟随阵营', () => {
   strictEqual(notation(setup({16:45,24:63}),{from:45,to:46}),'前車平八')
-  strictEqual(notation(setup({0:45,8:63},'black'),{from:45,to:46}),'后車平2')
+  strictEqual(notation(setup({0:45,8:63},'black'),{from:45,to:46}),'后車平二')
   strictEqual(notation(setup({27:9,28:18,29:27}),{from:18,to:19}),'中兵平八')
 })
 test('灯光覆盖双方合法吃子，受牵制不能吃时不亮，翻转交换颜色', () => {

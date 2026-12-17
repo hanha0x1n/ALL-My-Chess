@@ -24,7 +24,7 @@ defineEmits<{ trial: []; undo: []; suggest: []; flip: []; reset: [] }>()
         <path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9ZM10 21h4M12 16v-5L9 8m3 3 3-3"/>
       </svg>{{ suggesting ? '停止' : '支招' }}
     </button>
-    <button :disabled="locked" :aria-pressed="flipped" @click="$emit('flip')">
+    <button :disabled="locked || ended" :aria-pressed="flipped" @click="$emit('flip')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/></svg>翻转
     </button>
     <button :disabled="locked" @click="$emit('reset')">

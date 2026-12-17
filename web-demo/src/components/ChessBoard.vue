@@ -57,6 +57,7 @@ function describe(at: number, piece?: Piece) {
   <div class="frame">
     <div class="board" :style="boardSize" role="group" :aria-label="flipped ? '中国象棋棋盘，黑方在下' : '中国象棋棋盘，红方在下'">
       <BoardGrid />
+      <slot />
       <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="{ piece, at } in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || finished(game)"
@@ -121,14 +122,14 @@ function describe(at: number, piece?: Piece) {
 .route circle { animation: signal 1.55s ease-in-out infinite }
 @keyframes signal { 0%,100% {opacity:.5} 60% {opacity:1} }
 @media (prefers-reduced-motion:reduce) { .route circle {animation:none} }
-/* 可吃与将军标记围绕棋子外沿，始终保留上一步的白圈。 */
-.legal::after, .check::after {
+/* 空位用蓝点，吃子目标沿用棋子上的红绿光效。点击层不改变灯光。 */
+.point:not(:disabled):hover { filter:none }
+.legal:not(.capture)::after, .check::after {
   content:''; position:absolute; inset:35%; border-radius:50%; pointer-events:none;
   background:#265080; border:1.5px solid #eeffd8; box-shadow:0 1px 4px #133e33aa;
 }
-.legal.capture::after, .check::after {
-  inset:1%; border:max(2px,.48cqw) solid #ffce53; background:none; z-index:3;
-  box-shadow:0 0 0 1px #93520b, 0 0 6px #ffe17a;
+.check::after {
+  inset:1%; border:max(2px,.48cqw) solid #cf2d16; background:none; z-index:3;
+  box-shadow:0 0 8px 2px #de3418a8;
 }
-.check::after {border-color:#cf2d16;box-shadow:0 0 8px 2px #de3418a8}
 </style>

@@ -73,11 +73,15 @@ function pieceTransform(at: number) {
 }
 @media (prefers-reduced-motion: reduce) { .token,.disc {transition:none} }
 /* 威胁圈贴近木质边缘，起终点白圈与蓝色选择框各保留一层。 */
-.light { position:absolute; inset:5%; border-radius:50%; border:max(2px,.48cqw) solid var(--lamp);
-  box-shadow:0 0 .85cqw .32cqw var(--lamp), inset 0 0 .7cqw var(--lamp) }
-.danger { --lamp:#fd4643 }
-.opportunity { --lamp:#42eb77 }
-.selected .light {opacity:.6}
+.light {
+  position:absolute; inset:2.5%; border-radius:50%; pointer-events:none;
+  border:max(2px,.54cqw) solid var(--lamp);
+  box-shadow:0 0 .5cqw .2cqw var(--lamp), 0 0 1.15cqw .42cqw var(--glow),
+    inset 0 0 .65cqw var(--lamp);
+}
+.danger { --lamp:#ff3739; --glow:#ff1821c9 }
+.opportunity { --lamp:#46fa68; --glow:#04cf47cf }
+.selected .light {opacity:.88}
 .advising { animation:demonstrate 1.55s infinite; z-index:6 }
 .advising .disc { transform:translateY(-7%) scale(1.04); filter:drop-shadow(0 1cqw .5cqw #17283ca8) }
 .advising .light, .advising::before { visibility:hidden }
