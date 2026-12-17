@@ -24,12 +24,16 @@ const flipped = ref(false)
 const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
 const illegal = ref(false)
 const frames = shallowRef<Game[]>([])
-const reviewing = computed(() => frames.value.length > 0)
+// 回放期间允许临时进入沙盘。保留原帧和游标，只有当前显示回放时才锁定棋盘。
+const inReplay = computed(() => frames.value.length > 0)
+const reviewing = computed(() => inReplay.value && !trial.value)
+const cursor = ref(0)
+const frame = computed(() => frames.value[cursor.value])
+const shown = computed(() => reviewing.value ? frame.value! : game.value)
+let entryFlipped = false
 // 只允许正式终局回放，关闭结算弹窗不会重新开放翻转。
 const canReview = computed(() => !!current(live.value).end &&
   !trial.value && !playing.value && !reviewing.value)
-const cursor = ref(0)
-const shown = computed(() => frames.value[cursor.value] ?? game.value)
 const selected = computed(() => reviewing.value ? null : session.value.selected)
 const targets = computed(() => selected.value === null ? [] :
   legalMoves(game.value, selected.value).map(step => step.to))
@@ -72,9 +76,15 @@ function requestAdvice() {
   } catch { fail() }
 }
 function toggleTrial() {
-  if (playing.value || reviewing.value || (!trial.value && game.value.end)) return
+  if (playing.value || (!trial.value && shown.value.end)) return
   cancel()
-  trial.value = trial.value ? undefined : sandbox(game.value)
+  if (trial.value) {
+    trial.value = undefined
+    flipped.value = entryFlipped
+  } else {
+    entryFlipped = flipped.value
+    trial.value = sandbox(shown.value)
+  }
 }
 function flip() {
   if (playing.value || reviewing.value || game.value.end) return
@@ -88,7 +98,13 @@ function review() {
   frames.value = replay(stepsOf(live.value.history))
 }
 
-// 回放先显示手数和棋谱，再另行说明将军或终局，最后一手也能看到棋谱。
+// 记谱和颜色都取走子前的行棋方。走子后的 turn 只用于提示谁需要应将。
+const played = computed(() => {
+  const before = frames.value[cursor.value - 1]
+  const step = frame.value?.last
+  if (!before || !step) return
+  return { side:before.turn, text:labels[before.turn] + notation(before,step) }
+})
 const side = computed(() => shown.value.winner ?? shown.value.turn)
 const state = computed(() => {
   const g = shown.value
@@ -97,8 +113,11 @@ const state = computed(() => {
 })
 const hint = computed(() => {
   const g = shown.value
-  if (reviewing.value) return cursor.value && g.last ?
-    '第 ' + cursor.value + ' 手　' + notation(frames.value[cursor.value-1]!,g.last) : '开局 · 红方先行'
+  if (reviewing.value) {
+    if (g.end) return endings[g.end] + ' · ' + state.value
+    if (g.checked) return '将军 · ' + labels[g.turn] + '应将'
+    return '目前只支持查看本次对局'
+  }
   if (g.end) return endings[g.end] + ' · ' + (trial.value ? '模拟结束，可悔棋' : '本局已结束')
   if (advice.value) return '建议走 ' + notation(g,advice.value) + ' · 点棋子继续'
   if (thinking.value) return '正在计算推荐走法…'
@@ -132,7 +151,7 @@ function handleUndo() {
 }
 function reset() {
   cancel()
-  if (trial.value) trial.value = sandbox(current(live.value))
+  if (trial.value) trial.value = sandbox(trial.value.history[0]!)
   else live.value = createSession()
 }
 function finish() {
@@ -148,17 +167,19 @@ function returnToBoard() {
   <main :class="{ simulation: trial }">
     <header>
       <span class="stamp">{{ trial ? '演' : '弈' }}</span>
-      <h1>{{ trial ? '沙盘推演' : '中国象棋' }}</h1>
-      <small>v2.12.2</small>
+      <h1>{{ trial ? '沙盘推演' : reviewing ? '本局回放' : '中国象棋' }}</h1>
+      <small>v2.12.3</small>
     </header>
-    <div class="status" aria-live="polite">
+    <div v-if="reviewing" class="status replay-status" aria-live="polite">
+      <strong v-if="played" :class="played.side">第 {{ cursor }} 手 · {{ played.text }}</strong>
+      <strong v-else class="red">开局 · 红方先行</strong>
+      <span>共 {{ steps }} 手</span>
+    </div>
+    <div v-else class="status" aria-live="polite">
       <strong :class="shown.end && !shown.winner ? null : side">{{ state }}</strong>
-      <span v-if="reviewing">回放 <b>{{ cursor }}</b> / {{ steps }}</span>
-      <template v-else>
-        <span>{{ trial ? '模拟' : '已行' }} <b>{{ steps }}</b> 步</span>
-        <button v-if="trial" @click="toggleTrial">返回实战</button>
-        <button v-else :disabled="!canReview" @click="review">本局回放</button>
-      </template>
+      <span>{{ trial ? '模拟' : '已行' }} <b>{{ steps }}</b> 步</span>
+      <button v-if="trial" @click="toggleTrial">{{ inReplay ? '返回回放' : '返回实战' }}</button>
+      <button v-else :disabled="!canReview" @click="review">本局回放</button>
     </div>
     <div class="playfield">
       <div class="stage">
@@ -170,8 +191,9 @@ function returnToBoard() {
       </div>
     </div>
     <div class="info">
-      <p role="status" :class="{ warning: shown.checked && !shown.end }">{{ hint }}</p>
-      <p v-if="reviewing">{{ shown.end ? endings[shown.end] + ' · ' + state : shown.checked ? '将军 · ' + labels[shown.turn] + '应将' : '目前只支持查看本次对局' }}</p>
+      <p role="status" :class="{ warning: !reviewing && shown.checked && !shown.end }">{{ hint }}</p>
+      <p v-if="reviewing">{{ shown.end ? '可退回上一步进入沙盘' : '可从当前局面进入沙盘推演' }}</p>
+      <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">沙盘模拟中，走子不计入实战。</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
       <p v-else class="legend"><span>己方受威胁</span><span>对方可吃</span><span>可走</span></p>
@@ -179,7 +201,8 @@ function returnToBoard() {
     <div v-if="reviewing" class="actions review">
       <button :disabled="cursor === 0" @click="cursor--">上一步</button>
       <button :disabled="cursor === steps" @click="cursor++">下一步</button>
-      <button class="primary" @click="frames = []">退出回放</button>
+      <button class="primary" :disabled="!!shown.end" @click="toggleTrial">沙盘</button>
+      <button @click="frames = []">退出回放</button>
     </div>
     <BoardActions v-else :trial="!!trial" :locked="playing" :ended="!!game.end"
       :undoable="canUndo(session)" :can-advise="canSuggest(game,mine)"
