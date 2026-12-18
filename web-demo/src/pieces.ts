@@ -5,6 +5,10 @@ import { position, ROWS } from './coordinates.ts'
 export type Side = 'red' | 'black'
 export type PieceKind = 'rook' | 'horse' | 'elephant' | 'advisor' | 'general' | 'cannon' | 'pawn'
 
+// 合成时两枚原子各有借步，剩下的一手可任选一种走法。
+export type LoanKind='horse'|'rook'|'both'
+export const loanName=(kind:LoanKind)=>kind==='horse'?'马':kind==='rook'?'車':'马車'
+
 export interface Piece {
   // 创造模式额外能力。暗子仅为无身份的占位符，揭开时才分配身份。
   extra?: PieceKind
@@ -15,8 +19,8 @@ export interface Piece {
   bomb?: number         // 自爆前剩余的己方行动次数
   lives?: number
   bond?: number         // 殉情跟踪另一枚棋子的编号，不跟踪落点
-  loan?:{kind:'horse'|'rook';turns:number} // 只在本方行动结束时扣次数
-  checkAs?:'horse'|'rook' // 借步落地后，借来的将军线路保留到对方应将
+  loan?:{kind:LoanKind;turns:number} // 只在本方行动结束时扣次数
+  checkAs?:LoanKind // 借步落地后，借来的将军线路保留到对方应将
   frozen?: number
   muted?: number
   readonly id: number    // 同一局内不变，哪怕两个炮长得一样，也能分别跟踪。

@@ -43,11 +43,12 @@ export function restoreOldDeal(history:Variant[]){
   if(first.rules.veil==='none')return
   const fixed=empty()
   for(let i=1;i<history.length;i++){
-    const {from,to,draw,taken,base}=history[i]!.action!
+    const {from,to,draw,taken,base,burstLosses}=history[i]!.action!
     if(draw!==undefined)fixed[from]=draw
     if(taken!==undefined)fixed[to]=taken
+    for(const loss of burstLosses??[])fixed[loss.at]=loss.id
     if(base!==undefined){
-      const screen=history[i-1]!.pieces.find(p=>p.covered&&p.at!==from&&p.at!==to&&
+      const screen=history[i-1]!.pieces.find(p=>p.covered&&p.at!==from&&p.at!==to&&fixed[p.at]===-1&&
         !history[i]!.pieces.some(q=>q.id===p.id))
       if(!screen)throw Error('无法还原暗炮架')
       fixed[screen.at]=base

@@ -9,7 +9,7 @@ import {opposite,type Step} from './rules/movement.ts'
 import {drawLimit} from './rules/adjudication.ts'
 
 import {boardOf,checked,combination,combos,homeAllowed,path,revivalPoint,row} from './variantMoves.ts'
-import {cast,guarded,hit,resolveEffects,type Effect} from './variantSkills.ts'
+import {cast,guarded,hit,mergedLoan,resolveEffects,type Effect} from './variantSkills.ts'
 import {checkKey,goalOutcome,goals,type Goal} from './variantGoals.ts'
 export {boardOf,checked,combination,combos,path,revivalPoint}
 export const groups=[
@@ -39,7 +39,7 @@ export const groups=[
     ['rh','車马','直线行車，也可以走马步'],
     ['rc','車炮','直线行車，也可以隔子吃'],
     ['hc','马炮','兼具马与炮的走法'],
-    ['aa','双士','在己方九宫的五个士位间任意跳转'],
+    ['aa','双士','己方五个士位间可跳转，另保留已开启的士步'],
     ['ae','士象','兼具士象走法，可过河，默认仍受象眼限制'],
     ['ha','士马','兼具士与马的走法'],
     ['ce','象炮','兼具象与炮的走法']]}
@@ -65,7 +65,7 @@ export function validateSetup(s:Setup):Setup{
 }
 export type Op='walk'|'merge'|'open'
 export type Cast=Step & {op:Skill;id?:number}
-export type Play=Step & {op:Op;before?:Cast;skill?:Cast;draw?:number;taken?:number;base?:number}
+export type Play=Step & {op:Op;before?:Cast;skill?:Cast;draw?:number;taken?:number;base?:number;burstLosses?:{at:number;id:number}[]}
 type Stats={merges:number;used:Skill[];score:number;checks:string[]}
 export interface Variant extends Game{
   rules:Setup
@@ -86,7 +86,7 @@ function join(g:Variant,a:Piece,b:Piece,pre:boolean){
   const key=combination(a,b)
   if(!key||!g.rules.flags.includes(key)||g.stats[a.side].merges>=3||pre&&b.kind==='cannon')return
   const product:Piece={...b,id:200+(a.side==='black'?10:0)+g.stats[a.side].merges,extra:a.kind,name:combos[key],
-    loan:undefined,checkAs:undefined,shield:a.shield??b.shield,bomb:a.bomb??b.bomb,bond:a.bond??b.bond,lives:a.lives??b.lives,sources:[a.id,b.id]}
+    loan:mergedLoan(a,b),checkAs:undefined,shield:a.shield??b.shield,bomb:a.bomb??b.bomb,bond:a.bond??b.bond,lives:a.lives??b.lives,sources:[a.id,b.id]}
   return [...g.pieces.filter(p=>p!==a&&p!==b),product]
 }
 function key(g:Variant){
@@ -170,22 +170,29 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
   }
   // 先按走子方的占位验将，纯揭棋揭面不合法时不能重新抽签。
   if(p?.covered&&checked(pieces,side,rules))return
-  function pick(slot:Piece,field:'draw'|'taken'|'base',canUse?:(q:Piece)=>boolean){
+  function pick(slot:Piece,field:'draw'|'taken'|'base'|'burst',canUse?:(q:Piece)=>boolean){
     const fixed=dealOf(g)?.[slot.at]
-    const id=mode==='replay'?a[field]:fixed
+    const loss=field==='burst'?a.burstLosses?.[action.burstLosses?.length??0]:undefined
+    if(mode==='replay'&&field==='burst'&&loss?.at!==slot.at)return
+    const id=mode==='replay'?(field==='burst'?loss?.id:a[field]):fixed
     if(fixed!==undefined&&fixed!==id)return
     const chosen=pool.find(q=>q.id===id&&(rules.veil==='mixed'||slot.side===q.side)&&(!canUse||canUse(q)))
     if(!chosen)return
-    action[field]=chosen.id
+    if(field==='burst'){
+      action.burstLosses??=[]
+      action.burstLosses.push({at:slot.at,id:chosen.id})
+    }else action[field]=chosen.id
     pool=pool.filter(q=>q.id!==chosen.id)
     return chosen
   }
   if(p?.covered){
-    const safe=(q:Piece)=>q.side===side||!checked(pieces.map(x=>x.at===to?{...q,at:to}:x),side,rules)
+    // 回弹或原地炮击时，攻击者仍在起点。按暗子编号在真实落位揭面，不能覆盖目标。
+    const reveal=(face:Piece)=>pieces.map(x=>x.id===p.id?{...face,at:x.at,veilId:p.id}:x)
+    const safe=(q:Piece)=>q.side===side||!checked(reveal(q),side,rules)
     if(mode){
       const face=pick(p,'draw',safe)
       if(!face)return
-      pieces=pieces.map(x=>x.at===to?{...face,at:to,veilId:p.id}:x)
+      pieces=reveal(face)
       note=(op==='open'?'':note+' · ')+'揭出'+labels[face.side]+face.name
     }else if(rules.veil==='mixed'){
       const fixed=dealOf(g)?.[p.at]
@@ -207,6 +214,16 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     note+=(q===base?' · 炮座':' · ')+(q.side===side?'误伤':'吃')+q.name
   }
   pieces=resolveEffects(pieces,side,dead,fx,op==='walk'?p?.id:undefined)
+  // 自爆也会炸掉尚未翻面的棋子。只在正式结算和回放时公开这些已阵亡的身份。
+  if(mode){
+    for(const [i,slot] of dead.entries()){
+      if(!slot.covered)continue
+      const face=pick(slot,'burst')
+      if(!face)return
+      dead[i]=face
+    }
+    if(mode==='replay'&&a.burstLosses?.length!==action.burstLosses?.length)return
+  }
   if(g.prepared)note=names[g.prepared.op]+' · '+note
   if(fx.some(e=>e.kind==='burst'))note+=' · 自爆'
   if(fx.some(e=>e.kind==='loss'))note+=' · 殉情'
@@ -367,7 +384,8 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
     const normal=move(g,a.from,a.to)
     return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],fx:[],grave:[],quiet:normal.trail?.length??0}
   }
-  if(!replay&&[a.draw,a.taken,a.base].some(x=>x!==undefined))return
+  if(!replay&&[a.draw,a.taken,a.base,a.burstLosses].some(x=>x!==undefined))return
+  if(a.burstLosses!==undefined&&!Array.isArray(a.burstLosses))return
   if(a.before!==undefined){
     if(!replay||a.skill!==undefined)return
     const prepared=beforeSkill(g,a.before)

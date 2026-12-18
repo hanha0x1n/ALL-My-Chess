@@ -1,5 +1,6 @@
 <!-- 创造与揭棋共用的对局页。服务器持有房间实战，沙盘与回放视图始终留在本机。 -->
 <script setup lang="ts">
+import {loanName} from '../pieces'
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
 import {words,type Feedback} from '../tactics'
@@ -171,7 +172,7 @@ const help=computed(()=>{
   if(op.value==='merge')return selected.value===null?'选第一枚棋子，再选保留位置的第二枚':'选择保留位置的另一枚棋子'
   if(!trial.value&&bot.value)return '变体人机 · '+levels[l.level!]+' · 思考中…'
   const loan=shown.value.pieces.find(q=>q.at===selected.value)?.loan
-  if(loan)return '借'+(loan.kind==='horse'?'马':'車')+' · 仅走空点，可将军 · 剩 '+loan.turns+' 回合'
+  if(loan)return '借'+loanName(loan.kind)+' · 仅走空点，可将军 · 剩 '+loan.turns+' 回合'
   if(shown.value.prepared)return '已施放'+names[shown.value.prepared.op]+'，请选择棋子行棋'
   if(shown.value.checked)return '将军，请先应将'
   return shown.value.note??(shown.value.pool.length?'点暗子按原位走，落子后揭开':'点选己方棋子开始')

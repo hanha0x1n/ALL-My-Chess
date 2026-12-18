@@ -8,6 +8,13 @@ export const guarded=(p:Piece)=>!!p.shield||(p.lives??0)>1
 export function hit(p:Piece):Piece{
   return p.shield?{...p,shield:undefined}:{...p,lives:p.lives!-1}
 }
+// 合成占用本方一手，剩一次的借步本手就会到期。余下效果由 resolveEffects 统一扣减。
+export function mergedLoan(a:Piece,b:Piece):Piece['loan']{
+  const active=(p:Piece)=>p.loan&&p.loan.turns>1?p.loan:undefined
+  const left=active(a),right=active(b)
+  if(left&&right)return {kind:'both',turns:2}
+  return left??right
+}
 export function cast(g:Variant,a:Cast,fx:Effect[]){
   const {op,from,to}=a,side=g.turn
   const p=g.pieces.find(q=>q.at===from)

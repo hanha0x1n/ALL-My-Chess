@@ -72,7 +72,7 @@ export class Room {
   join(password:string,now:number,supportsVariants=true) {
     requireThat(password===this.password,'房间密码错误')
     requireThat(!this.closed && !this.players.black && this.phase==='waiting','房间已满或正在对局')
-    requireThat(!(this.setup||this.clock.untimed)||supportsVariants,'请使用 v9.12 或更新的客户端加入特殊对局')
+    requireThat(!(this.setup||this.clock.untimed)||supportsVariants,'请使用 v9.13 或更新的客户端加入特殊对局')
     const guest=new Guest(now,supportsVariants)
     this.players.black=guest
     this.changed('好友已加入')

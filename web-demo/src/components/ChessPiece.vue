@@ -1,6 +1,7 @@
 <!-- 根据传入的一枚棋子显示位置、阵营和字图，并处理选中、上一步的光效。
      只管显示。暗子保留原位字样直到落地，走法与实际身份仍由规则层决定。 -->
 <script setup lang="ts">
+import {loanName} from '../pieces'
 import { computed } from 'vue'
 import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
@@ -47,7 +48,7 @@ function pieceTransform(at: number) {
       <b v-if="piece.shield" class="effect shield">盾{{piece.shield}}</b>
       <b v-if="piece.bomb" class="effect bomb">爆{{piece.bomb}}</b>
       <b v-if="piece.lives||linked" class="effect heart">♥{{piece.lives||'B'}}</b>
-      <b v-if="piece.loan" class="effect horse">{{piece.loan.kind==='horse'?'马':'車'}}{{piece.loan.turns}}</b>
+      <b v-if="piece.loan" class="effect horse">{{loanName(piece.loan.kind)}}{{piece.loan.turns}}</b>
     </div>
   </div>
 </template>

@@ -1,6 +1,7 @@
 <!-- 将底图、90 个点击区和棋子叠在同一块棋盘上，显示选中和上一步标记。
      点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
+import {loanName} from '../pieces'
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
 import BoardEffects from './BoardEffects.vue'
 import type {Variant} from '../variant'
@@ -121,7 +122,7 @@ function describe(at: number, piece?: Piece) {
   return point + trace + (piece?.covered ? labels[piece.side]+'暗子，按'+piece.name+'走' : piece ? labels[piece.side] + piece.name : '空位') +
     (piece?.frozen?'，定身剩余'+piece.frozen:'')+(piece?.muted?'，禁吃剩余'+piece.muted:'')+
     (piece?.shield?'，护盾'+piece.shield:'')+(piece?.bomb?'，自爆'+piece.bomb:'')+
-    (piece?.lives?'，剩余生命'+piece.lives:'')+(piece?.loan?'，借'+(piece.loan.kind==='horse'?'马':'車')+'剩'+piece.loan.turns+'回合':'')+
+    (piece?.lives?'，剩余生命'+piece.lives:'')+(piece?.loan?'，借'+loanName(piece.loan.kind)+'剩'+piece.loan.turns+'回合':'')+
     (props.marked?.has(at)?'，可选技能目标':'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
     (props.targets?.get(at) === 'risky' ? '，可走，可能丢子或换亏' :

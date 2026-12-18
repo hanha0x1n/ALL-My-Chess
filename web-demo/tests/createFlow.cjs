@@ -85,10 +85,42 @@ async function run(){
     await click('翻转');await turn(1);assert.ok(await btn('支招').isEnabled());await click('支招');await p.locator('svg.route').waitFor()
     console.log('OK 纯揭棋人机、暗子还原、换边后红方自动走')
     await p.close()
-    for(const mode of ['custom','camp','finish','rescue']){
+    // 两边沿同一条路线验证双士，覆盖局内合成、沙盘、回放、阵前合成和房间同步。
+    const crossing=[[56,47],[33,42],[86,66],[3,23],[66,56],[23,33],[56,46],[33,43],[46,36],[43,53]]
+    const twins=async()=>{
+      await click('创造模式');await flag('士可过河');await click('合成');await flag('双士')
+    }
+    const square=(q,n)=>q.locator('[data-at="'+n+'"]')
+    const movePair=async(q,from,to)=>{
+      await tap(from,q)
+      await q.locator('[data-at="'+to+'"].legal').waitFor()
+      await tap(to,q)
+    }
+    await create(true);await twins();await click('选择对手');await click('本机双人');await click('开始对局')
+    await click('合成 0/3');await movePair(p,84,86);await turn(1)
+    await click('合成 0/3');await movePair(p,5,3);await turn(2)
+    await click('沙盘')
+    for(const [i,[from,to]] of crossing.entries()){await movePair(p,from,to);await turn(i+1)}
+    await tap(36)
+    assert.equal(await p.locator('[data-at="86"].legal').count(),0)
+    await p.waitForTimeout(380);await shot('twins-sandbox')
+    await click('返回实战');await turn(2)
+    assert.match(await square(p,86).getAttribute('aria-label'),/双士/)
+    for(const [i,[from,to]] of crossing.entries()){await movePair(p,from,to);await turn(i+3)}
+    await tap(36);await p.waitForTimeout(380);await shot('twins-river')
+    await click('菜单');await click('和棋');await click('本局回放')
+    for(let i=1;i<=12;i++){await click('下一步');await turn(i)}
+    for(const n of [36,53])assert.match(await square(p,n).getAttribute('aria-label'),/双士/)
+    console.log('OK 触屏双士局内合成、双方出宫过河、沙盘独立、回放一致')
+    await p.close()
+    for(const mode of ['twins','custom','camp','finish','rescue']){
       const hidden=mode==='camp'
       await create()
-      if(hidden){await click('揭棋')}
+      if(mode==='twins'){
+        await twins();await click('编辑棋局');await click('阵前合成 · 0')
+        await tap(84);await tap(86);await tap(5);await tap(3)
+        await click('使用这个局面')
+      }else if(hidden){await click('揭棋')}
       else if(mode==='finish'||mode==='rescue'){
         await click('自定义棋局')
         await p.locator('textarea').fill(mode==='rescue'
@@ -111,13 +143,24 @@ async function run(){
       await click('开一桌')
       const code=await p.locator('.statusline strong').innerText(),a=p
       const old=await p.request.post(url+'/api/room/join',{data:{code,password:'0309'}})
-      assert.match((await old.json()).error,/v9.12/)
+      assert.match((await old.json()).error,/v9.13/)
       await create(true);await click('联机对战');await click('加入房间')
       await p.locator('input[placeholder=四位数字]').fill(code)
       await p.locator('input[type=password]').fill('0309')
       await click('入座');await click('准备',a);await click('准备')
       await turn(0);await turn(0,a)
       assert.equal(await btn('翻转').count(),0);assert.equal(await btn('支招').count(),0)
+      if(mode==='twins'){
+        for(const [i,[from,to]] of crossing.entries()){
+          await movePair(i%2?p:a,from,to)
+          await turn(i+1);await turn(i+1,a)
+        }
+        for(const q of [a,p])for(const n of [36,53])assert.match(await square(q,n).getAttribute('aria-label'),/双士/)
+        await p.waitForTimeout(380);await shot('twins-friend')
+        await click('请求悔棋',a);await click('同意');await turn(8);await turn(8,a)
+        console.log('OK 好友房自定义阵前双士，双端过河与悔棋同步')
+        await a.close();await p.close();continue
+      }
       if(mode==='rescue'){
         await tap(41);await tap(36)
         await turn(1,a);await turn(1)

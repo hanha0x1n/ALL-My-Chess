@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $address = "http://127.0.0.1:$Port"
 $service = Invoke-RestMethod -Uri "$address/api/room/status" -TimeoutSec 4
-if ($service.service -ne 'xiangqi' -or $service.version -ne 9120 -or !$service.roomOptions -or !$service.standalone) {
+if ($service.service -ne 'xiangqi' -or $service.version -ne 9130 -or !$service.roomOptions -or !$service.standalone) {
   throw '请先在 web-demo 运行 npm.cmd run rooms 并确认服务版本'
 }
 if ($CheckOnly) {

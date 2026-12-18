@@ -1,6 +1,6 @@
 // 创造模式的几何走法与攻击线。试走、将军、亮灯和复活选点共用同一张棋盘。
 import {reaches} from './rules/movement.ts'
-import {opening,type Piece,type PieceKind,type Side} from './pieces.ts'
+import {opening,type Piece,type PieceKind,type Side,type LoanKind} from './pieces.ts'
 import type {Setup,Variant} from './variant.ts'
 import {isPosition} from './coordinates.ts'
 
@@ -20,13 +20,14 @@ export const boardOf=(pieces:Piece[])=>{
 export const row=(n:number)=>Math.floor(n/9)
 const palace=(n:number)=>n%9>=3&&n%9<=5&&n<27
 const guards=[3,5,13,21,23],bishops=[2,6,18,22,26,38,42]
+const doubleAdvisor=(p:Piece)=>p.kind==='advisor'&&p.extra==='advisor'
 
 // 编辑和复活都按本方视角核对士象能到达的点。复活时不考虑沿途的临时堵子。
 export function homeAllowed(p:Piece,at:number,s:Setup){
   const n=p.side==='red'?89-at:at, flags=s.flags
   if(p.kind==='general')return flags.includes('general')||palace(n)
-  if(p.kind==='advisor'&&p.extra==='advisor')return guards.includes(n)
-  if(p.extra)return true
+  // 双士仍按士的活动范围选复活点。其它成品还可以靠另一种走法到达。
+  if(p.extra&&!doubleAdvisor(p))return true
   if(p.kind==='advisor')return s.veil!=='none'||flags.includes('advisor')||
     (flags.includes('eight')?palace(n):guards.includes(n))
   if(p.kind==='elephant'){
@@ -44,7 +45,8 @@ function reach(p:Piece,k:PieceKind,to:number,b:Board,rules:Setup){
   if(k==='general'&&flags.includes('general')&&dx+dy===1)return true
   if(k==='horse'&&flags.includes('freeHorse'))return dx*dy===2
   if(k==='advisor'){
-    if(p.extra==='advisor'&&p.kind==='advisor')return guards.includes(n)
+    // 跳转只是双士的额外走法，起终点都必须是己方五个士位。普通士步仍受独立开关控制。
+    if(doubleAdvisor(p)&&guards.includes(n)&&guards.includes(p.side==='red'?89-p.at:p.at))return true
     const free=rules.veil!=='none'||flags.includes('advisor')||hasKind(p,'elephant')
     return (free||palace(n))&&(flags.includes('eight')?Math.max(dx,dy)===1:dx===1&&dy===1)
   }
@@ -62,16 +64,22 @@ function reach(p:Piece,k:PieceKind,to:number,b:Board,rules:Setup){
   return reaches(b,p.kind===k?p:{...p,kind:k},to)
 }
 
+function loanReaches(p:Piece,kind:LoanKind,to:number,b:Board,s:Setup){
+  if(kind==='both')return reach(p,'horse',to,b,s)||reach(p,'rook',to,b,s)
+  return reach(p,kind,to,b,s)
+}
+
 // 普通着法返回 -1，炮击返回炮座位置。合成子只有真正隔子吃时才触发炮的效果。
 export function path(p:Piece,to:number,b:Board,s:Setup){
   if(!isPosition(to)||p.at===to||p.frozen||(p.muted||p.lives)&&b[to])return
-  if(p.covered)return reaches(b,p,to)?-1:undefined
+  // 暗炮仍须找出实际炮座，供迫击炮、炮吃炮座和护盾结算。只用原位棋种，不读取底牌。
+  if(p.covered&&p.kind!=='cannon')return reaches(b,p,to)?-1:undefined
   // 挂着借步的棋子只能走空点，包括原本能吃的点。授予时不凭空产生借步将军。
   if(p.loan){
     if(b[to]&&b[to]?.kind!=='general')return
-    if(!b[to]&&reach(p,p.loan.kind,to,b,s))return -1
+    if(!b[to]&&loanReaches(p,p.loan.kind,to,b,s))return -1
   }
-  if(p.checkAs&&b[to]?.kind==='general'&&reach(p,p.checkAs,to,b,s))return -1
+  if(p.checkAs&&b[to]?.kind==='general'&&loanReaches(p,p.checkAs,to,b,s))return -1
   for(const kind of [p.kind,p.extra]){
     if(!kind||!reach(p,kind,to,b,s))continue
     if(kind!=='cannon'||!b[to])return -1
@@ -101,7 +109,7 @@ export function revivalPoint(g:Variant,p:Piece){
   for(const at of order){
     if(board[at]||!homeAllowed(p,at,g.rules))continue
     // 出宫、过河只放宽边界，斜走仍受格色限制。能直走时才能变换格色。
-    if(!p.extra&&g.rules.veil==='none'){
+    if((!p.extra||doubleAdvisor(p))&&g.rules.veil==='none'){
       const n=side==='red'?89-at:at,flags=g.rules.flags
       if(p.kind==='advisor'&&!flags.includes('eight')&&n%2===0)continue
       if(p.kind==='elephant'&&!flags.includes('step')&&
