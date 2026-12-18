@@ -160,7 +160,9 @@ function show(kind?:Panel) {
   panel.value = kind
   if (!kind) { sheet.value?.close(); return }
   cancel()
-  silence()
+  // 打开普通菜单时电脑仍在思考，保留本手语音。正式暂停和退出仍会停播。
+  if (botTurn.value && !waiting.value && !trial.value) hideNotice()
+  else silence()
   nextTick(()=>{ if (panel.value && !sheet.value?.open) sheet.value?.showModal() })
 }
 function changeOption(key:keyof Settings) {
@@ -369,8 +371,8 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
   try{
     const began=performance.now()
     const answer=await think(position,clock.value.difficulty!,signal)
-    await waitForMove(began,signal,time.value.remaining)
-    if(signal.aborted || real.value!==position || !botTurn.value || !tick()) return
+    await waitForMove(position,began,signal,time.value.remaining)
+    if(signal.aborted || !foreground.value || !active.value || real.value!==position || !botTurn.value || !tick()) return
     const next=move(position,answer.step.from,answer.step.to)
     if(!next) return
     botName.value=answer.source

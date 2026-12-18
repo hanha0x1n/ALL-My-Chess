@@ -209,7 +209,7 @@ function restart(){
 }
 function pauseLocal(){
   if(frozen.value)resume(clock.value,Date.now())
-  else pause(clock.value,Date.now())
+  else {pause(clock.value,Date.now());silence()}
   save();resetUI();menu.value=false
 }
 async function suggest(){
@@ -246,8 +246,8 @@ watch(()=>!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?
   clean(()=>ctrl.abort())
   void searchVariant(g,l.level!,ctrl.signal).then(async next=>{
     if(!next||ctrl.signal.aborted)return
-    await waitForMove(started,ctrl.signal,time.value.remaining)
-    if(!ctrl.signal.aborted&&real.value===g&&bot.value)perform(next,true)
+    await waitForMove(g,started,ctrl.signal,time.value.remaining)
+    if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value)perform(next,true)
   })
 },{immediate:true})
 function deviceBack(e:Event){

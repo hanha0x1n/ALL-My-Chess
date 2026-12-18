@@ -6,19 +6,45 @@ import { analyse, voiceCue, words, type Cue } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
-// 每步至多使用一个文件。两种马将军的停顿已包含在对应的音频里。
-export function stopVoice() {
-  speech?.pause()
+// 每手只播一个文件。把播放状态绑定到落子后的局面，沙盘或回放的声音不能拖住实战 AI。
+let currentVoice: { position:Game; finished:Promise<void>; stop:()=>void } | undefined
+
+export function voiceFor(position:Game) {
+  return currentVoice?.position===position ? currentVoice.finished : undefined
 }
-function speak(cue?:Cue) {
+
+export function stopVoice() {
+  currentVoice?.stop()
+}
+
+function speak(position:Game, cue?:Cue) {
   stopVoice()
   if (!cue) return
   try {
     const audio=speech ??= new Audio()
+    let release!:()=>void
+    const finished=new Promise<void>(resolve=>{release=resolve})
+    // 旧 play() 可能在切换音轨后才拒绝，不能提前结束新语音。
+    function finish(){
+      if(currentVoice?.stop!==finish)return
+      currentVoice=undefined
+      clearInterval(watchdog)
+      audio.onended=audio.onerror=null
+      audio.pause()
+      release()
+    }
+    // 正常播放只等 ended。媒体加载或解码卡死时才放行，慢速但仍在前进的语音不截断。
+    let lastTime=0
+    const watchdog=setInterval(()=>{
+      if(audio.currentTime>lastTime)lastTime=audio.currentTime
+      else finish()
+    },4000)
+    currentVoice={position,finished,stop:finish}
+    audio.onended=audio.onerror=finish
     audio.src='/voice/'+cue+'.wav'
     audio.title=words[cue]
-    void audio.play().catch(()=>{})
-  } catch { /* 媒体不可用时保留文字 */ }
+    void audio.play().catch(finish)
+  } catch { stopVoice() }
 }
 
 // 所有模式只在确认落子、回放前进或沙盘落子时调用。棋子音效和战术语音的开关相互独立。
@@ -32,7 +58,7 @@ export function announceStep(history:readonly Game[], at:number, prefs:Pick<Sett
   const position=after.end && ['resign','agreement','step-time','game-time'].includes(after.end)
     ? {...after,end:undefined,winner:undefined} : after
   const result=analyse(before,position,ply,history[at-2]??prior)
-  speak(voiceCue(result,prefs.voice))
+  speak(after,voiceCue(result,prefs.voice))
   return result
 }
 

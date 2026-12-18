@@ -15,7 +15,8 @@ const played:string[]=[]
 class Recorder {
   src=''
   pause(){}
-  async play(){played.push(this.src)}
+  onended?:()=>void
+  async play(){played.push(this.src);this.onended?.()}
 }
 // node --test 为本文件单独建进程。记录播放请求，连短暂开始后又被覆盖的重复语音也能发现。
 Object.defineProperty(globalThis,'Audio',{value:Recorder,configurable:true})
