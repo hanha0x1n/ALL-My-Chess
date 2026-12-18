@@ -97,11 +97,11 @@ test('两类揭棋只记录已经翻出的身份，不能指定结果，沙盘�
   for(const veil of ['camp','mixed'] as const){
     const g=begin({...blank(),veil})
     assert.equal(g.pool.length,30)
-    assert.equal([...actions(g,'open')].length,veil==='camp'?15:30)
+    assert.equal([...actions(g,'open')].length,0)
     assert.ok(!advance(g,{op:'open',from:81,to:81,draw:16}))
-    const n=run(g,81,81,'open')
-    assert.equal(n.pool.length,29);assert.ok(!at(n,81)!.covered)
-    if(veil==='camp')assert.equal(at(n,81)!.side,'red')
+    const n=run(g,81,72)
+    assert.equal(n.pool.length,29);assert.ok(!at(n,72)!.covered)
+    if(veil==='camp')assert.equal(at(n,72)!.side,'red')
     assert.deepEqual(variantReplay(g.rules,undefined,plays([g,n])),[g,n])
     assert.ok(at(g,81)!.covered)
     assert.throws(()=>variantReplay(g.rules,undefined,[{op:'open',from:81,to:81}]))
@@ -122,7 +122,8 @@ test('房间服务校验模式、轮次和揭棋，协商悔棋后恢复暗子�
   const send=(by:typeof a,op:Action)=>room.act(by,String(++serial),room.rev,op,100+serial)
   send(a,{type:'configure',setup:{...blank(),veil:'camp'},opening:[],preset:1})
   for(const p of [a,b])send(p,{type:'ready'})
-  const play={from:64,to:64,op:'open' as const}
+  const play={from:64,to:67,op:'walk' as const}
+  assert.throws(()=>send(a,{type:'variant',play:{op:'open',from:64,to:64}}))
   assert.throws(()=>send(a,{type:'move',from:64,to:67}))
   assert.throws(()=>send(b,{type:'variant',play}))
   assert.throws(()=>send(a,{type:'variant',play:{...play,draw:16}}))
@@ -179,7 +180,7 @@ test('变体风险提示考虑回吃、定身、禁吃和己方视角',()=>{
   }
 })
 test('阵营揭棋恢复与纯揭棋异色归属，已翻暗子不可重复抽取',()=>{
-  const g=begin({...blank(),veil:'mixed'})
+  const g=begin({...blank(),veil:'mixed'},undefined,null)
   const n=advance(g,{op:'open',from:81,to:81,draw:0},true)!
   assert.equal(at(n,81)?.side,'black')
   assert.ok(run(n,81,72))

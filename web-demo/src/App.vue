@@ -1,8 +1,9 @@
 <!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，普通棋规由 game.ts 执行，变体交给 VariantMatch。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { cancelPendingPlaces, playPiece } from './pieceSound'
+import { cancelPendingPlaces, playPiece, playLanding } from './pieceSound'
 import VariantMatch from './components/VariantMatch.vue'
+import type {Deal} from './veil'
 import {variantReplay,type Launch,type Play} from './variant'
 import FriendLobby from './components/FriendLobby.vue'
 import { fromFen, levels, type Options } from './positionCode'
@@ -57,7 +58,7 @@ const friends = ref(false)
 const roomFen=ref<string>()
 const variant=ref<Launch>()
 const variantRoom=ref<Launch>()
-const savedVariant=ref<{list:Play[];clock:ReturnType<typeof newClock>}>()
+const savedVariant=ref<{list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
 const canResume=ref(false)
 const variantKey='xiangqi.variant.v9'
 function refreshVariant(){
@@ -76,7 +77,7 @@ function restoreVariant(){
     if(!Number.isInteger(c.preset)||!presets[c.preset]||
       (data.launch.level!==undefined&&(!Number.isInteger(data.launch.level)||!levels[data.launch.level]))||c.preset!==data.launch.preset||!Array.isArray(c.spent)||c.spent.length!==data.list.length||
       c.spent.some((n:number)=>!Number.isFinite(n)||n<0)||!Number.isFinite(c.elapsed)||typeof c.startBlack!=='boolean'||
-      (c.since!==null&&!Number.isFinite(c.since))||variantReplay(data.launch.setup,data.launch.fen,data.list).at(-1)?.end)throw Error()
+      (c.since!==null&&!Number.isFinite(c.since))||variantReplay(data.launch.setup,data.launch.fen,data.list,data.deal??undefined).at(-1)?.end)throw Error()
     savedVariant.value=data;variant.value=data.launch
   }catch{warning.value='特殊对局记录无法恢复，可另开新局'}
 }
@@ -113,7 +114,7 @@ function announce(history:Game[], at:number, simulated=false) {
   const result=announceStep(history,at,prefs.value.voice,prior)
   if (!result?.main) return
   notice.value=result
-  if (history[at]?.end!=='checkmate' || simulated || reviewing.value)
+  if (history[at]?.end!=='checkmate')
     noticeTimer=window.setTimeout(hideNotice,1350)
 }
 function musicState() {
@@ -382,7 +383,7 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
     save()
     if(next.end){trial.value=undefined;show()}
     if(!trial.value){
-      playLanding()
+      if(prefs.value.sound)playLanding(next.last)
       announce(live.value.history,live.value.history.length-1)
       if(next.end==='checkmate') playing.value=true
       else if(next.end) nextTick(finish)
@@ -456,17 +457,13 @@ function review() {
   frames.value = list
 }
 
-// 实战、沙盘和回放共用落子时机。关闭动画时立即发声。
-function playLanding() {
-  if (prefs.value.sound) playPiece('place', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : .19)
-}
 // 仅用户实际切换了一手时发声，进出回放和沙盘均不算走棋。
 function stepReplay(delta: -1 | 1) {
   const next = cursor.value + delta
   if (!reviewing.value || !frames.value[next]) return
   cursor.value = next
   if (delta === 1) {
-    playLanding()
+    if(prefs.value.sound)playLanding(frames.value[next]?.last)
     announce(frames.value,next)
   } else {
     silence()
@@ -531,7 +528,7 @@ function handlePoint(at: number) {
     if (prefs.value.sound) playPiece(result === 'selected' ? 'lift' : 'place')
     return
   }
-  playLanding()
+  if(prefs.value.sound)playLanding(game.value.last)
   announce(session.value.history,steps.value,!!trial.value)
   if (trial.value) return
   completeTurn(clock.value,now.value)
@@ -605,7 +602,9 @@ function returnToBoard() {
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
-        <MateScene v-if="playing" :matches="notice?.mates ?? []" @done="finish"/>
+        <!-- 推演与回放也能看杀法，只有正式对局才进入结算。 -->
+        <MateScene v-if="playing || (notice && shown.end==='checkmate')" :last="shown.last"
+          :matches="notice?.mates ?? []" @done="playing ? finish() : hideNotice()"/>
         <div v-else-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
           <span>{{ words[notice.main] }}</span>
         </div>

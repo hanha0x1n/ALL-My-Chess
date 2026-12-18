@@ -17,7 +17,6 @@ export function chooseVariant(g:Variant,level:number){
   const options:{action:Play;value:number;next?:Variant}[]=[]
   for(const action of actions(g)){
     const noise=Math.random()*[42,20,8,4,1][level]!
-    if(action.op==='open'){options.push({action,value:noise+6});continue}
     const next=previewAction(g,action)!
     const won=g.rules.goal!=='normal' && next.stats[g.turn].score>=(g.rules.goal==='first'?1:3)
     const value=won?10000:noise-material(next)-base+(next.checked?7:0)+(action.op==='merge'?5:0)
@@ -31,7 +30,6 @@ export function chooseVariant(g:Variant,level:number){
       let loss=0,found=false
       for(const reply of actions(item.next)){
         found=true
-        if(reply.op==='open')continue
         const after=previewAction(item.next,reply)!
         loss=Math.max(loss,-material(after)-before+(after.checked?5:0))
       }

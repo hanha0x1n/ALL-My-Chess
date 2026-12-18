@@ -118,6 +118,13 @@ function trapsRook(g:Game, victim:Piece) {
   })
 }
 
+// 捉双和串打都要求攻击子不会当场被吃。用合法试吃过滤牵制、将帅照面、定身等假攻击。
+function canTakeActor(g:Game,actor:Piece) {
+  const board=tacticalBoard(g)
+  return board.attackers(g.pieces,actor.at,g.turn)
+    .some(p=>board.captureInfo(g.pieces,p.at,actor.at))
+}
+
 // 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
 function pairCue(g:Game, z:Piece, x:Piece, y:Piece): 'fork'|'skewer'|undefined {
   const pieces=g.pieces
@@ -159,8 +166,11 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
   const check=g.checked ? previous?.checked && previous.turn===g.turn ? 'again' : 'check' : undefined
   if (capture) hits.add(capture)
   if (check) hits.add(check)
-  if (victim?.side===g.turn && victim.kind==='advisor') hits.add('advisor')
-  if (victim?.side===g.turn && victim.kind==='elephant') hits.add('elephant')
+  // 破士、破象只描述落子前已经明置的防守子，不能用吃完才知道的身份命名。
+  if (!before.pieces.find(p=>p.at===step.to)?.covered && victim?.side===g.turn) {
+    if (victim.kind==='advisor') hits.add('advisor')
+    if (victim.kind==='elephant') hits.add('elephant')
+  }
   if (moved && ply===1 && before.turn==='red' && before.pieces.length===32) {
     if (openingPiece.kind==='horse' && ((step.from===82 && step.to===65) || (step.from===88 && step.to===69))) hits.add('knight')
     if (openingPiece.kind==='elephant' && [83,87].includes(step.from) && step.to===67) hits.add('bishop')
@@ -188,7 +198,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     const targets=g.pieces.filter(p=>p.side===g.turn && major(p))
     const priorActor=before.pieces.find(p=>p.id===actor.id)??source
     // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
-    if(actor.side===before.turn && action?.op!=='freeze' && action?.op!=='mute')for (const [i,x] of targets.entries()) {
+    if(actor.side===before.turn && action?.op!=='freeze' && action?.op!=='mute' &&
+        !canTakeActor(g,actor))for (const [i,x] of targets.entries()) {
       for (const y of targets.slice(i+1)) {
         const cue=pairCue(g,actor,x,y)
         if (cue && (!priorActor || pairCue(before,priorActor,x,y)!==cue)) hits.add(cue)

@@ -54,11 +54,30 @@ async function run(){
     assert.equal(await p.evaluate(()=>crossOriginIsolated),true)
     await click('人机对战');await shot('computer')
     await click('开始对局')
+    // 在真实页面测量移动的中间帧，确认玩家与 AI 均有位移、抬高和落稳。
+    await p.evaluate(()=>{
+      window.paths=[]
+      document.addEventListener('transitionstart',e=>{
+        if(e.propertyName!=='transform'||!e.target.matches('.token.moving'))return
+        const node=e.target
+        const ms=parseFloat(node.style.getPropertyValue('--travel'))
+        const piece=node.dataset.pieceId
+        const anim=node.getAnimations().find(x=>x.transitionProperty==='transform')
+        const frames=anim?.effect?.getKeyframes()
+        window.paths.push({piece,ms,from:frames?.[0].transform,to:frames?.at(-1).transform,
+          lift:node.querySelector('.disc')?.getAnimations().some(a=>a.animationName?.includes('carry'))})
+      })
+    })
     await at(64);await at(67)
     const begin=Date.now()
     await wait(2)
     console.log('首轮耗时含加载',Date.now()-begin,'ms',JSON.stringify((await read()).steps))
     await show('皮卡鱼 · 进阶 · 轮到你')
+    await p.waitForFunction(()=>window.paths.length>=2&&!document.querySelector('.token.moving'))
+    const paths=await p.evaluate(()=>window.paths)
+    assert.ok(paths[0].piece>=16&&paths[1].piece<16)
+    assert.ok(paths.slice(0,2).every(a=>a.lift&&a.from!==a.to&&a.ms>=230&&a.ms<=340))
+    console.log('OK 玩家与 AI 均有抬子位移',JSON.stringify(paths))
     await shot('playing')
     await p.waitForFunction(()=>!!navigator.serviceWorker.controller)
     await click('支招')

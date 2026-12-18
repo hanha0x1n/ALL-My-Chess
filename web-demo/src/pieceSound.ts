@@ -1,6 +1,11 @@
 // 用浏览器音频接口合成并缓存拿子、落子和悔棋音效。App.vue 负责决定播放时机。
 // 当前使用合成音，真实录音与手机延迟优化仍待处理。
 // 拿起时听到短促的轻响，放下时多一层棋盘共鸣。只在首次点子时创建音频上下文。
+import {travelMs} from './moveTiming'
+import type {Step} from './rules/movement'
+export function playLanding(step?:Step){
+  playPiece('place', Math.max(0,travelMs(step)-25)/1000)
+}
 type Action = 'lift' | 'place' | 'undo'
 let context: AudioContext | undefined
 const sounds = new Map<Action, AudioBuffer>()

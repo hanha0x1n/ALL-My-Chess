@@ -107,7 +107,7 @@ function go(){
         </div>
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
-        <p class="edition">中国象棋　/　v9.9.1</p>
+        <p class="edition">中国象棋　/　v9.9.2</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
@@ -126,7 +126,7 @@ function go(){
         <template v-else-if="page==='hidden'">
           <div class="choices"><button v-for="k in (['camp','mixed'] as const)" :key="k" :aria-pressed="setup.veil===k" @click="setup.veil=k">{{k==='camp'?'阵营揭棋':'纯揭棋'}}</button></div>
           <p class="chosen">{{setup.veil==='camp'?'双方各自混排，暗子按原位阵营操控。':'两方混排，走前按原位阵营操控，揭开后归实际阵营。'}}</p>
-          <p>将帅明置。暗子按盘面字样走，落子后揭开。可吃敌方明子和任意暗子，可能误伤己方。再次点选中的暗子可原地揭开。被将时必须应将。</p>
+          <p>将帅明置。暗子按盘面字样走，落子后揭开。可吃敌方明子和任意暗子，可能误伤己方。再点原位取消选中。被将时必须应将。</p>
         </template>
         <template v-else>
           <div v-if="source==='custom'" class="row links"><button class="link" @click="editing=true">编辑棋局</button><button class="link" @click="source='create';page='create'">使用创造规则</button></div>

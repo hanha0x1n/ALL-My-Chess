@@ -12,7 +12,7 @@ import { choose, current, sandbox, undo, type Session } from '../session'
 import { moveHints } from '../boardView'
 import { replay } from '../record'
 import { notation } from '../notation'
-import { playPiece } from '../pieceSound'
+import { playPiece,playLanding } from '../pieceSound'
 import { words, type Feedback } from '../tactics'
 import { announceStep, stopVoice, setMusic } from '../matchAudio'
 
@@ -60,14 +60,15 @@ function hint(text:string){
 // 沙盘的入口和前一手要固定，对手实战走子不会改变模拟中的再将判断。
 let prior:Game|undefined
 function clearCall(){
+  feedback.value=undefined
   stopVoice()
   clearTimeout(timer)
   toast.value=''
 }
-function showStep(history:Game[],i:number,live=false){
+function showStep(history:Game[],i:number){
   clearCall()
   const found=announceStep(history,i,props.prefs.voice,trial.value?prior:undefined)
-  if (live && history[i]?.end==='checkmate') feedback.value=found
+  if (history[i]?.end==='checkmate') feedback.value=found
   else if (found?.main) hint(words[found.main])
 }
 function undoTrial(){
@@ -89,11 +90,12 @@ function openTrial(){
   selected.value=null
 }
 function leaveReplay(){
+  clearCall()
   cursor.value=undefined
   exitTrial()
 }
 function review(at:number){
-  if (cursor.value!==undefined && props.prefs.sound) playPiece(at>cursor.value?'place':'undo')
+  if (cursor.value!==undefined && props.prefs.sound) {if(at>cursor.value)playLanding(frames.value[at]?.last);else playPiece('undo')}
   if (cursor.value!==undefined && at>cursor.value) showStep(frames.value,at)
   else clearCall()
   cursor.value=at
@@ -103,8 +105,8 @@ function pointAt(at:number){
     const state=choose(trial.value,at)
     if (state==='illegal'||state==='long-check') hint(state==='illegal'?'此处不能走':'长将请变招')
     if (state==='moved') showStep(trial.value.history,trial.value.history.length-1)
-    if (props.prefs.sound && (state==='moved'||state==='selected'||state==='cancelled'))
-      playPiece(state==='selected'?'lift':'place')
+    if (props.prefs.sound && state==='moved')playLanding(trial.value.history.at(-1)?.last)
+    else if(props.prefs.sound && (state==='selected'||state==='cancelled'))playPiece(state==='selected'?'lift':'place')
     return
   }
   if (!started.value || locked.value || cursor.value!==undefined || !ownTurn.value) return
@@ -134,12 +136,12 @@ watch(()=>props.room,(r,old)=>{
     if (r.game.end) Object.assign(history.at(-1)!,{end:r.game.end,winner:r.game.winner})
     frames.value=history
     if (reset || old.steps.length!==r.steps.length || r.phase!=='playing') selected.value=null
+    if (r.game.end && trial.value) exitTrial('实战结束，已退出沙盘')
     if (!reset && r.steps.length===old.steps.length+1 && !trial.value) {
-      if (props.prefs.sound) playPiece('place')
-      showStep(history,r.steps.length,true)
+      if (props.prefs.sound) playLanding(history.at(-1)?.last)
+      showStep(history,r.steps.length)
     }
     if (!reset && old.steps.length>r.steps.length && props.prefs.sound) playPiece('undo')
-    if (r.game.end && trial.value) exitTrial('实战结束，已退出沙盘')
     if (r.game.end || (r.pending && r.pending.side!==r.side)) panel.value=undefined
     setMusic(props.prefs.music && started.value && !document.hidden)
   }
@@ -192,7 +194,7 @@ onUnmounted(()=>{
         :playing="!trial && (locked || !started || !ownTurn || cursor!==undefined)"/>
       <span v-if="trial" class="trial-seal">沙盘</span>
       <span v-if="toast" class="bubble" role="status">{{toast}}</span>
-      <MateScene v-if="feedback" :matches="feedback.mates" @done="feedback=undefined"/>
+      <MateScene v-if="feedback" :last="game.last" :matches="feedback.mates" @done="feedback=undefined"/>
     </div>
     <div class="sheet">
       <div class="line">

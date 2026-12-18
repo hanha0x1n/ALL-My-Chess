@@ -1,7 +1,8 @@
 <!-- 将底图、90 个点击区和棋子叠在同一块棋盘上，显示选中和上一步标记。
      点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, shallowRef, watch } from 'vue'
+import { travelMs } from '../moveTiming'
 import { usePieceAtlas } from '../pieceAtlas'
 import { orient, threats, type MoveHints } from '../boardView'
 import type { Step } from '../rules/movement'
@@ -39,6 +40,30 @@ const cells = computed(() => {
   for (const piece of props.game.pieces) points[piece.at] = piece
   return points.map((_,i) => ({ at:screen(i), piece:points[screen(i)] }))
 })
+// 只为发生位移的那枚棋子抬起、滑行和落下。所有对局都经过这里，包括 AI、远端和回放。
+const renderId=(p:Piece)=>p.veilId??p.sources?.[0]??p.id
+const flight=shallowRef<{before:Piece;id:number;victim?:Piece;ms:number}>()
+let landing:number
+function land(){
+  window.clearTimeout(landing)
+  flight.value=undefined
+}
+watch(()=>props.game.pieces,(pieces,old)=>{
+  const step=props.game.last
+  const ms=travelMs(step)
+  if(!step||!ms){land();return}
+  const before=old.find(p=>p.at===step.from)
+  const moved=pieces.find(p=>p.at===step.to)
+  if(!before||!moved||renderId(before)!==renderId(moved)){
+    // 同一局面的房间刷新不打断动画，悔棋或重置则清场。
+    if(!moved||flight.value?.id!==moved.id||flight.value.before.at!==step.from)land()
+    return
+  }
+  land()
+  flight.value={before,id:moved.id,victim:old.find(p=>p.at===step.to),ms}
+  landing=window.setTimeout(land,ms+60)
+})
+onUnmounted(()=>window.clearTimeout(landing))
 const atlas = usePieceAtlas()
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 
@@ -73,7 +98,11 @@ function describe(at: number, piece?: Piece) {
         <circle :cx="route.x2" :cy="route.y2" r=".45" fill="#ffce5540" stroke="#fff29b" stroke-width=".08"/>
       </svg>
       <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
-      <ChessPiece v-for="piece in game.pieces" :key="piece.veilId ?? piece.id" :piece="piece" :atlas="atlas"
+      <ChessPiece v-if="flight?.victim" ghost :piece="flight.victim" :atlas="atlas" :flipped="flipped"
+        :ms="flight.ms" :selected="false" :recent="false"/>
+      <ChessPiece v-for="piece in game.pieces" :key="renderId(piece)" :piece="piece" :atlas="atlas"
+        :before="flight?.id===piece.id ? flight.before : undefined" :ms="flight?.id===piece.id ? flight.ms : undefined"
+        @land="land"
         :flipped="flipped" :light="lights.get(piece.at)"
         :destination="advice?.from === piece.at ? screen(advice.to) : undefined"
         :selected="selected === piece.at" :recent="showRecent !== false && game.last?.to === piece.at" />

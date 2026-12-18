@@ -1,10 +1,14 @@
 <!-- 仅显示已判定的杀法。点击跳过、播放失败或等待超时均能回到原结算流程。 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { words, type Finish } from '../tactics'
 import Finale from './Finale.vue'
 
-const props=defineProps<{ matches:Finish[] }>()
+import { travelMs } from '../moveTiming'
+import type { Step } from '../rules/movement'
+const props=defineProps<{ matches:Finish[]; last?:Step }>()
+// 等最后一子落稳，再播绝杀。只有已识别的杀法才进入第二段，不影响已停止的对局时钟。
+const phase=ref<'landing'|'intro'|'film'>('landing')
 const emit=defineEmits<{ done:[] }>()
 const choice=ref(0)
 const selected=computed(()=>props.matches[choice.value])
@@ -19,6 +23,13 @@ function finish() {
   window.clearTimeout(timer)
   emit('done')
 }
+function afterIntro(){
+  if(closed)return
+  if(!selected.value)return finish()
+  phase.value='film'
+  arm()
+  void nextTick(()=>surface.value?.focus({preventScroll:true}))
+}
 function arm() {
   window.clearTimeout(timer)
   timer=window.setTimeout(finish,selected.value && !reduce ? 3800 : 1900)
@@ -28,7 +39,8 @@ function select(index:number) {
   failed.value=false
   arm()
 }
-function fallback() {
+function fallback(event?:Event) {
+  if(closed||event&&!(event.target as HTMLVideoElement).isConnected)return
   failed.value=true
   window.clearTimeout(timer)
   timer=window.setTimeout(finish,1900)
@@ -37,20 +49,24 @@ function play(event:Event) {
   const clip=event.currentTarget as HTMLVideoElement
   void clip.play().catch(()=>{ if (clip.isConnected) fallback() })
 }
-onMounted(()=>{ surface.value?.focus({preventScroll:true}); arm() })
+onMounted(()=>{
+  const delay=travelMs(props.last)
+  if(delay)timer=window.setTimeout(()=>phase.value='intro',delay+30)
+  else phase.value='intro'
+})
 onUnmounted(()=>{ closed=true; window.clearTimeout(timer) })
 </script>
 
 <template>
   <div class="ending" @keydown.esc.stop.prevent="finish">
-    <Finale v-if="!selected || failed" @done="finish"/>
-    <button v-else ref="surface" class="finale film" :aria-label="words[selected]+'，点击跳过'" @click="finish">
-      <video v-if="!reduce" :key="selected" :src="'/finales/'+selected+'.mp4'" muted playsinline
+    <Finale v-if="phase==='intro'" @done="afterIntro" @skip="finish"/>
+    <button v-else-if="phase==='film' && selected" ref="surface" class="finale film" :aria-label="words[selected]+'，点击跳过'" @click="finish">
+      <video v-if="!reduce && !failed" :key="selected" :src="'/finales/'+selected+'.mp4'" muted playsinline
         @loadeddata="play" @error="fallback" @ended="finish" />
       <strong :key="choice">{{ words[selected] }}</strong>
       <span>点击跳过</span>
     </button>
-    <div v-if="matches.length>1" class="choices" role="group" aria-label="选择杀法">
+    <div v-if="phase==='film' && matches.length>1" class="choices" role="group" aria-label="选择杀法">
       <button v-for="(id,i) in matches" :key="id" :aria-pressed="choice===i" @click="select(i)">{{words[id]}}</button>
     </div>
   </div>

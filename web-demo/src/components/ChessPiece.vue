@@ -1,23 +1,19 @@
 <!-- 根据传入的一枚棋子显示位置、阵营和字图，并处理选中、上一步的光效。
      只管显示。暗子保留原位字样直到落地，走法与实际身份仍由规则层决定。 -->
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
 import type { Piece } from '../pieces'
 
-const props=defineProps<{ atlas: string; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
+const props=defineProps<{ atlas: string; before?:Piece; ms?:number; ghost?:boolean; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
 
-// 走后揭子沿用普通棋子的位移动画。减少动态效果、原地揭子和回退时立即换面。
-const travelling=shallowRef<Piece>()
-watch(()=>props.piece,(next,old,clean)=>{
-  travelling.value=undefined
-  if(!old.covered||next.covered||next.at===old.at||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
-  travelling.value=old
-  // 没有 transitionend 的情形（例如切到后台）也要能换面。
-  const timer=window.setTimeout(()=>travelling.value=undefined,300)
-  clean(()=>window.clearTimeout(timer))
-})
+const emit=defineEmits<{land:[]}>()
+// 暗子保留原位字样到达落点。合成时也先移动原棋子，落下后才显示成品。
+const face=computed(()=>props.before??props.piece)
+function landed(e:TransitionEvent){
+  if(props.before&&e.propertyName==='transform')emit('land')
+}
 
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 // 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
@@ -33,26 +29,26 @@ function pieceTransform(at: number) {
 </script>
 
 <template>
-  <div class="token" aria-hidden="true" :data-piece-id="piece.id"
-    @transitionend.self="travelling=undefined"
-    :class="[travelling?.side ?? piece.side, light, { selected, recent, advising: destination !== undefined }]"
-    :style="{ transform: pieceTransform(orient(piece.at,flipped)),
+  <div aria-hidden="true" :data-piece-id="ghost ? undefined : piece.id"
+    @transitionend.self="landed"
+    :class="[ghost?'departing':'token', face.side, light, { moving:!!before, selected, recent, advising: destination !== undefined }]"
+    :style="{ '--travel':ms ? ms+'ms' : undefined, transform: pieceTransform(orient(piece.at,flipped)),
       '--origin': pieceTransform(orient(piece.at,flipped)),
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
-    <span v-if="travelling || piece.covered" class="disc lettering hidden-face">{{travelling?.name ?? piece.name}}</span>
-    <span v-else-if="piece.extra" class="disc lettering fused">{{piece.name}}</span>
-    <span v-else-if="!atlas" class="disc lettering">{{ piece.name }}</span>
-    <span v-else class="disc" :data-label="piece.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
+    <span v-if="face.covered" class="disc lettering hidden-face">{{face.name}}</span>
+    <span v-else-if="face.extra" class="disc lettering fused">{{face.name}}</span>
+    <span v-else-if="!atlas" class="disc lettering">{{ face.name }}</span>
+    <span v-else class="disc" :data-label="face.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[face.kind] * 100 / 6 + '%' }" />
     <b v-if="piece.frozen||piece.muted" class="effect">{{piece.frozen?'锁':'禁'}}{{piece.frozen||piece.muted}}</b>
   </div>
 </template>
 
 <style scoped>
 /* 外层定位，内层负责木质贴图和抬起效果。两种变换互不覆盖。 */
-.token {
+.token,.departing {
   position:absolute; left:0; top:0; width:calc(100% / var(--columns)); height:calc(100% / var(--rows)); pointer-events:none;
-  display:grid; place-items:center; transition:transform .21s ease-out;
+  display:grid; place-items:center; transition:transform var(--travel,.21s) cubic-bezier(.33,.05,.24,1);
 }
 .disc {
   width:88%; aspect-ratio:1;
@@ -92,7 +88,21 @@ function pieceTransform(at: number) {
   background-size:27% 6%,27% 6%,27% 6%,27% 6%,6% 27%,6% 27%,6% 27%,6% 27%;
   filter:drop-shadow(0 0 1px #fff);
 }
-@media (prefers-reduced-motion: reduce) { .token,.disc {transition:none} }
+/* 位移在外层，抬落在内层。吃子目标在来子接近时才淡出，点击区始终按实际局面计算。 */
+.token.moving { z-index:4 }
+.moving .disc {animation:carry var(--travel) ease-in-out both}
+.departing {animation:captured var(--travel) linear both}
+@keyframes carry {
+  0% {transform:translateY(-5%) scale(1.01)}
+  27%,58% {transform:translateY(-16%) scale(1.06);filter:drop-shadow(0 1.55cqw .55cqw #291b1590)}
+  89% {transform:translateY(1%) scale(.985)}
+  100% {transform:translateY(0) scale(1)}
+}
+@keyframes captured {0%,52% {opacity:1} 86%,100% {opacity:0}}
+@media (prefers-reduced-motion: reduce) {
+  .token,.disc {transition:none}
+  .moving .disc,.departing {animation:none}
+}
 /* 威胁圈贴近木质边缘，起终点白圈与蓝色选择框各保留一层。 */
 .light {
   position:absolute; inset:2.5%; border-radius:50%; pointer-events:none;
@@ -112,9 +122,9 @@ function pieceTransform(at: number) {
   85%,100% { transform:var(--origin) }
 }
 @media (prefers-reduced-motion:reduce) { .advising {animation:none} }
-.token .disc.hidden-face {color:#f3d491;background:radial-gradient(circle at 40% 28%,#396058,#0e302e);font: bold 5.7cqw var(--brush);border:2px dashed #ffe39a}
-.token.red .disc.hidden-face{background:radial-gradient(circle at 40% 28%,#ac4432,#611c15)}
-.token .disc.hidden-face::after{content:'暗';position:absolute;right:-10%;bottom:-6%;background:#27231d;color:#ffe5a1;font: bold max(9px,2.1cqw)/1.2 sans-serif;border-radius:3px;padding:1px 2px}
-.token .disc.fused {font:bold 3.4cqw var(--brush);background:linear-gradient(130deg,#fff9da,#ecb464);border-color:#834416}
+:is(.token,.departing) .disc.hidden-face {color:#f3d491;background:radial-gradient(circle at 40% 28%,#396058,#0e302e);font: bold 5.7cqw var(--brush);border:2px dashed #ffe39a}
+:is(.token,.departing).red .disc.hidden-face{background:radial-gradient(circle at 40% 28%,#ac4432,#611c15)}
+:is(.token,.departing) .disc.hidden-face::after{content:'暗';position:absolute;right:-10%;bottom:-6%;background:#27231d;color:#ffe5a1;font: bold max(9px,2.1cqw)/1.2 sans-serif;border-radius:3px;padding:1px 2px}
+:is(.token,.departing) .disc.fused {font:bold 3.4cqw var(--brush);background:linear-gradient(130deg,#fff9da,#ecb464);border-color:#834416}
 .effect {position:absolute;bottom:0;right:-5%;font: bold max(10px,2.15cqw)/1.35 sans-serif;background:#273a66;color:white;border-radius:.6cqw;padding:0 .4cqw}
 </style>

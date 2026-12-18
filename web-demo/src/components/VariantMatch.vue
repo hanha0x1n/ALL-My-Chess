@@ -6,18 +6,19 @@ import MateScene from './MateScene.vue'
 import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
+import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
 import {clocks,newClock,completeTurn,formatTime,presets,pause,resume,takeBack,mustReturn,type Settings,type Clock} from '../localMatch'
 import {phrases,requests,type Action,type RoomView} from '../roomProtocol'
-import {playPiece} from '../pieceSound'
+import {playPiece,playLanding} from '../pieceSound'
 import {announceStep,stopVoice,setMusic} from '../matchAudio'
 import {levels} from '../positionCode'
 import {searchVariant} from '../variantTask'
 import {waitForMove} from '../pace'
 
 const props=defineProps<{launch:Launch;prefs:Settings;room?:RoomView;busy?:boolean;connected?:boolean;skew?:number;error?:string;code?:string
-  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock}}>()
+  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock;deal?:Deal}}>()
 const emit=defineEmits<{back:[];reconnect:[]}>()
 const storeKey='xiangqi.variant.v9'
 const l=props.launch
@@ -25,7 +26,7 @@ const standardClock=()=>({...newClock(l.preset,l.black,Date.now()),fen:l.fen})
 const clock=ref(props.saved?.clock??standardClock())
 if(props.saved)resume(clock.value,Date.now())
 const mine=ref<Side>(props.room?.side??(clock.value.startBlack?'black':'red'))
-const history=shallowRef<Variant[]>(variantReplay(l.setup,l.fen,props.saved?.list??[]))
+const history=shallowRef<Variant[]>(variantReplay(l.setup,l.fen,props.saved?.list??[],props.room?null:(props.saved?.deal??undefined)))
 const real=computed(()=>history.value.at(-1)!)
 const trial=shallowRef<Variant[]>()
 const cursor=ref<number>()
@@ -66,7 +67,7 @@ function save(){
   if(props.room)return
   try{
     if(real.value.end)localStorage.removeItem(storeKey)
-    else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,list:plays(history.value)}))
+    else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,list:plays(history.value),deal:dealOf(real.value)}))
   }catch{say('无法保存本局，请检查本机存储')}
 }
 function back(force=false){
@@ -107,10 +108,10 @@ function silence(){
 }
 function sound(line:Variant[],at:number,simulated=false){
   silence()
-  if(props.prefs.sound)playPiece('place')
+  if(props.prefs.sound)playLanding(line[at]?.last)
   const result=announceStep(line,at,props.prefs.voice,simulated?prior:undefined)
   if(!result?.main)return
-  if(!simulated&&cursor.value===undefined&&line[at]?.end==='checkmate'){
+  if(line[at]?.end==='checkmate'){
     scene.value=result
   }else{
     feedback.value=result
@@ -119,7 +120,7 @@ function sound(line:Variant[],at:number,simulated=false){
 }
 watch(()=>props.room,(r,old)=>{
   if(!r||old?.rev===r.rev)return
-  const frames=variantReplay(l.setup,l.fen,r.plays??[])
+  const frames=variantReplay(l.setup,l.fen,r.plays??[],null)
   if(r.game.end)Object.assign(frames.at(-1)!,{end:r.game.end,winner:r.game.winner})
   if(r.phase==='ended'||r.phase==='paused')trial.value=undefined
   if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames,frames.length-1)
@@ -162,16 +163,16 @@ function select(at:number){
   clearAdvice();notice.value=''
   const p=shown.value.pieces.find(x=>x.at===at)
   if(op.value==='freeze'||op.value==='mute')return perform({op:op.value,from:at,to:at})
-  // 点本方暗子选中，第二次点原位可原地揭开。已有选择时，暗子优先作为吃子目标。
-  if(op.value==='walk'&&p?.covered){
-    if(selected.value===at || (selected.value===null&&p.side!==shown.value.turn&&l.setup.veil==='mixed'))
-      return perform({op:'open',from:at,to:at})
-    if(selected.value!==null){
-      const step={op:'walk' as const,from:selected.value,to:at}
-      if(p.side!==shown.value.turn||previewAction(shown.value,step))return perform(step)
-    }
+  // 放回原位只是取消选择。对方的暗子只可作为合法吃子目标。
+  if(selected.value===at){
+    selected.value=null
+    if(props.prefs.sound)playPiece('place')
+    return
   }
-  if(selected.value===at){selected.value=null;return}
+  if(op.value==='walk'&&p?.covered&&selected.value!==null){
+    const step={op:'walk' as const,from:selected.value,to:at}
+    if(p.side!==shown.value.turn||previewAction(shown.value,step))return perform(step)
+  }
   if(p?.side===shown.value.turn&&(!p.covered||op.value==='walk')&&(selected.value===null||op.value!=='merge')){
     if(p.frozen)return say('此子被定身')
     if(props.prefs.sound)playPiece('lift')
@@ -185,7 +186,7 @@ function simulate(){
   if(trial.value){trial.value=undefined;return}
   if(shown.value.end||cursor.value===undefined&&(!presets[l.preset]!.sandbox||mustReturn(real.value.turn,mine.value,time.value.remaining)))return say('当前无法推演')
   prior=history.value[(cursor.value??history.value.length-1)-1]
-  trial.value=[shown.value]
+  trial.value=[trialStart(shown.value)]
 }
 const undoable=computed(()=>trial.value?trial.value.length>1:!real.value.end&&history.value.length>1&&
   (l.level===undefined&&!props.room||history.value.slice(0,-1).some(g=>g.turn===mine.value)))
@@ -230,9 +231,9 @@ async function suggest(){
   const step=await searchVariant(g,3,task.signal)
   if(task.signal.aborted||shown.value!==g)return
   adviceRequest=undefined
-  if(!step)return say('没有可用行动')
+  if(!step||step.op==='open')return say('没有可用行动')
   advice.value=step
-  const label=step.op==='open'?'揭开标记的暗子':step.op==='walk'?'建议走法':step.op==='merge'?'合成':names[step.op]
+  const label=step.op==='walk'?'建议走法':step.op==='merge'?'合成':names[step.op]
   say(label+(step.from===step.to?'':' · '+step.from+' → '+step.to))
 }
 function replayStep(delta:number){
@@ -277,7 +278,7 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
         :show-lights="prefs.lights" :perspective="mine" :show-recent="prefs.recent" :advice="advice" @choose="select">
         <span v-if="trial" class="trial-seal">沙盘</span>
       </ChessBoard>
-      <MateScene v-if="scene" :matches="scene.mates" @done="scene=undefined"/>
+      <MateScene v-if="scene" :last="shown.last" :matches="scene.mates" @done="scene=undefined"/>
       <div v-else-if="feedback?.main&&!notice" class="call" role="status">{{words[feedback.main]}}</div>
       <span v-if="notice" class="toast">{{notice}}</span>
     </div>

@@ -56,13 +56,13 @@ export function createRoom() {
         if (rooms.size>=100) throw new RoomError('测试服务已满')
         code=roomNumber(rooms)
         const fresh=new Room(data.password??'',now)
-        if(data.setup!==undefined&&data.variantVersion!==variantVersion)throw new RoomError('请升级至 v9.9.1 后再开特殊房间')
+        if(data.setup!==undefined&&data.variantVersion!==variantVersion)throw new RoomError('请升级至 v9.9.2 后再开特殊房间')
         if(data.setup!==undefined)fresh.act(fresh.host,'initial',0,{type:'configure',preset:data.preset,opening:[],setup:data.setup,fen:data.fen},now)
         rooms.set(code,fresh)
       }
       const room=rooms.get(code)
       if (!room) throw new RoomError('房间号不存在')
-      if (path==='join' && room.setup && data.variantVersion!==variantVersion)throw new RoomError('请使用 v9.9.1 客户端加入特殊对局')
+      if (path==='join' && room.setup && data.variantVersion!==variantVersion)throw new RoomError('请使用 v9.9.2 客户端加入特殊对局')
       const guest=path==='join'?room.join(data.password??'',now):room.host
       return reply({ticket:{code,token:guest.token},view:room.view(guest,now)})
     }

@@ -104,7 +104,7 @@ export class Room {
     const side=this.side(guest)
     const other=this.players[opposite(side)]
     const { trail:_, ...game }=current(this.match)
-    // 客户端只按公开操作重建历史。未揭开的子没有给定身份，不传抽取顺序。
+    // 客户端只按公开操作重建历史。整盘预设身份只保留在房间裁判，不传给任一端。
     const visible:typeof game=this.setup?{turn:game.turn,pieces:game.pieces,checked:game.checked,end:game.end,winner:game.winner,last:game.last}:game
     return { setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',

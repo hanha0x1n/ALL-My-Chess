@@ -1,5 +1,6 @@
-// 创造与揭棋的纯规则。局面保存公开信息，暗子没有预分配的身份；揭开时从剩余池分配。
+// 创造与揭棋的纯规则。暗子由本机或房间按局预设，公开棋谱只记录已经揭开的身份。
 // 走法、技能、合成均生成一个新快照。网页、Worker 和房间裁判共享入口。
+import {carryDeal,dealOf,setDeal,restoreOldDeal,type Deal} from './veil.ts'
 import {opening, type Piece, type Side, type PieceKind} from './pieces.ts'
 import {start, move, labels, type Game} from './game.ts'
 import {parseFen,fromFen} from './positionCode.ts'
@@ -105,7 +106,7 @@ function key(g:Variant){
   const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted].join(':')).sort()
   return JSON.stringify([g.turn,pieces,g.stats])
 }
-export function begin(input:Setup,fen?:string):Variant{
+export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
   const rules=validateSetup(input)
   if(fen!==undefined&&rules.veil!=='none')throw Error('揭棋使用完整开局，不能载入明棋局面')
   const base=fen===undefined?start():special(rules)?parseFen(fen):fromFen(fen)
@@ -133,6 +134,7 @@ export function begin(input:Setup,fen?:string):Variant{
     g.pool=opening().filter(p=>p.kind!=='general')
     g.pieces=g.pieces.map((p):Piece=>p.kind==='general'?p:{...p,id:100+p.at,covered:true})
   }
+  setDeal(g,deal)
   if(checked(g.pieces,opposite(g.turn),rules))throw Error('将帅不能照面，非行棋方不能正被将军')
   g.checked=checked(g.pieces,g.turn,rules)
   if(g.end||!actions(g).next().value)throw Error('初始局面没有可用行动')
@@ -141,10 +143,10 @@ export function begin(input:Setup,fen?:string):Variant{
 
 // 一步只允许一个操作。借马本手落下即结束；定身、禁吃各占一手，按目标方的行动扣次数。
 export function previewAction(g:Variant,a:Play){
-  if(a.op!=='open')return transition(g,a)
+  return transition(g,a)
 }
 // 暗子在原位按公开的占位棋种防守、进攻。试走仅看占位，不给 AI 或提示系统抽签。
-// 真正落子时先选安全的落子身份，再为被吃掉的暗子和炮座无放回抽取身份。
+// 揭面和暗子被吃都读取同一份底牌。纯揭棋若落子将导致己方被将，拒绝走法，不换身份。
 type Resolution='live'|'replay'
 function transition(g:Variant,a:Play,mode?:Resolution){
   if(g.end||!a||!isPosition(a.from)||!isPosition(a.to))return
@@ -161,7 +163,8 @@ function transition(g:Variant,a:Play,mode?:Resolution){
     stats.used=[...stats.used,op]
   }
   if(op==='open'){
-    if(from!==to||!p.covered||rules.veil==='none'||rules.veil==='camp'&&p.side!==side||g.checked)return
+    // 仅恢复 v9.9.1 旧棋谱时接受原地揭子。实战、支招、沙盘与房间均须移动后揭开。
+    if(mode!=='replay'||from!==to||!p.covered||rules.veil==='none'||rules.veil==='camp'&&p.side!==side||g.checked)return
     pieces=g.pieces
     note='揭子'
   }else if(op==='freeze'||op==='mute'){
@@ -191,8 +194,10 @@ function transition(g:Variant,a:Play,mode?:Resolution){
   // 先按走子方自己的棋子占住落点验将，排除移开挡子后仍被将等非法手。
   if(checked(pieces,side,rules))return
   function pick(slot:Piece,field:'draw'|'taken'|'base',canUse?:(q:Piece)=>boolean){
-    const options=pool.filter(q=>(rules.veil==='mixed'||slot.side===q.side)&&(!canUse||canUse(q)))
-    const chosen=mode==='replay'?options.find(q=>q.id===a[field]):options[Math.floor(Math.random()*options.length)]
+    const fixed=dealOf(g)?.[slot.at]
+    const id=mode==='replay'?a[field]:fixed
+    if(fixed!==undefined&&fixed!==id)return
+    const chosen=pool.find(q=>q.id===id&&(rules.veil==='mixed'||slot.side===q.side)&&(!canUse||canUse(q)))
     if(!chosen)return
     action[field]=chosen.id
     pool=pool.filter(q=>q.id!==chosen.id)
@@ -205,7 +210,10 @@ function transition(g:Variant,a:Play,mode?:Resolution){
       if(!face)return
       pieces=pieces.map(x=>x.at===to?{...face,at:to,veilId:p.id}:x)
       note=(op==='open'?'':note+' · ')+'揭出'+labels[face.side]+face.name
-    }else if(!pool.some(q=>(rules.veil==='mixed'||q.side===p.side)&&safe(q)))return
+    }else if(rules.veil==='mixed'){
+      const fixed=dealOf(g)?.[p.at]
+      if(!pool.some(q=>(fixed===undefined||q.id===fixed)&&safe(q)))return
+    }
   }
   if(taken?.covered&&mode){
     taken=pick(taken,'taken')
@@ -232,10 +240,6 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
   for(const p of g.pieces){
     if(at!==undefined&&at!==p.at)continue
     const from=p.at
-    if(p.covered){
-      const a:Play={op:'open',from,to:from}
-      if((!only||only==='open')&&transition(g,a))yield a
-    }
     if(p.side!==g.turn){
       for(const op of ['freeze','mute'] as const){
         const a={op,from,to:from}
@@ -264,6 +268,7 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   if(!replay&&[a.draw,a.taken,a.base].some(x=>x!==undefined))return
   const n=transition(g,a,replay?'replay':'live')
   if(!n)return
+  carryDeal(g,n)
   const goal=g.rules.goal
   if(goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)){
     n.end='goal';n.winner=g.turn
@@ -277,13 +282,15 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   }else n.keys=[]
   return n
 }
-export function variantReplay(s:Setup,fen:string|undefined,list:Play[]){
-  const history=[begin(s,fen)]
+// null 为联机公开棋谱，不创建实战底牌。缺少底牌的旧本地记录按已经发生的事件迁移。
+export function variantReplay(s:Setup,fen:string|undefined,list:Play[],deal?:Deal|null){
+  const history=[begin(s,fen,deal??null)]
   for(const a of list){
     const next=advance(history.at(-1)!,a,true)
     if(!next)throw Error('记录中有非法操作')
     history.push(next)
   }
+  if(deal===undefined)restoreOldDeal(history)
   return history
 }
 export function plays(history:Game[]){

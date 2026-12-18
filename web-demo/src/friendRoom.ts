@@ -101,7 +101,7 @@ export function useFriendRoom(){
     error.value=''
     try {
       // 旧服务会忽略玩法字段，创建前先确认支持，防止误开成普通棋局。
-      if(config && (await request('status')).version!==variantVersion)throw Error('当前服务不支持特殊玩法，请切换到 v9.9.1 房间服务')
+      if(config && (await request('status')).version!==variantVersion)throw Error('当前服务不支持特殊玩法，请切换到 v9.9.2 房间服务')
       const data=await request(type,{code,password,...config,variantVersion})
       if (!data.ticket || !data.view) throw Error('未收到席位，请检查服务地址')
       storage.setItem(key+'.server',base())
