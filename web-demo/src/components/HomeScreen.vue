@@ -4,7 +4,8 @@ import {ref,computed,onMounted,onUnmounted} from 'vue'
 import PositionEditor from './PositionEditor.vue'
 import {levels,type Options} from '../positionCode'
 import {presets} from '../localMatch'
-import {begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
+import {goals} from '../variantGoals'
+import {combos,begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
 import type {RoomOptions} from '../roomProtocol'
 import type {Setup} from '../variant'
 const props=defineProps<{summaryText?:string;warning?:string;resumeSpecial?:boolean
@@ -63,7 +64,7 @@ function applyRoom(){
 function toggle(k:Flag){
   const list=setup.value.flags
   if(list.includes(k)){
-    if(setup.value.pairs.length&&['rh','rc','hc'].includes(k)){error.value='请先进入编辑棋局撤销阵前合成，再关闭合成选项';return}
+    if(setup.value.pairs.length&&Object.hasOwn(combos,k)){error.value='请先进入编辑棋局撤销阵前合成，再关闭合成选项';return}
     list.splice(list.indexOf(k),1)
   }
   else list.push(k)
@@ -82,8 +83,10 @@ function config(save:boolean){
     }else{
       const data=JSON.parse(localStorage.getItem(configKey)??'null')
       if(!data)throw Error('还没有保存方案')
+      const legacy=['first','three'].includes(data.rules.goal)
+      if(legacy)data.rules.goal='normal'
       const rules=validateSetup(data.rules)
-      begin(rules,data.fen);setup.value=rules;fen.value=data.fen;error.value='已载入方案'
+      begin(rules,data.fen);setup.value=rules;fen.value=data.fen;error.value=legacy?'已载入方案。旧获胜条件已移除，请重新选择。':'已载入方案'
     }
   }catch(e){error.value=(e as Error).message}
 }
@@ -123,7 +126,7 @@ function go(){
         </div>
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
-        <p class="edition">中国象棋　/　v9.10</p>
+        <p class="edition">中国象棋　/　v9.11</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
@@ -132,9 +135,11 @@ function go(){
           <button v-for="[k,name,help] in activeGroup.items" :key="k" class="flag" role="switch" :aria-checked="setup.flags.includes(k)" @click="toggle(k)">
             <span>{{name}}<small>{{help}}</small></span><i></i>
           </button>
-          <p v-if="tab===1">每方每种技能限一次。定身、禁吃各占一手，不可选将帅。受限子不可参与合成。</p>
+          <p v-if="tab===1">每方每种限用一次。落子后 5 秒内任选一种，超时跳过，双方停表。除净化外不能选将帅。</p>
           <p v-if="tab===2">每方最多合成三次。局内占一手，保留第二枚的位置。阵前通过编辑棋局合成，不能留在炮位。</p>
-          <div class="choices"><button v-for="[k,label] in ([['normal','常规胜负'],['first','首吃获胜'],['three','先吃三子']] as const)" :key="k" :aria-pressed="setup.goal===k" @click="setup.goal=k">{{label}}</button></div>
+          <p class="goal-title">获胜条件</p>
+          <div class="choices goals"><button v-for="(label,k) in goals" :key="k" :aria-pressed="setup.goal===k" @click="setup.goal=k">{{label}}</button></div>
+          <p v-if="setup.goal==='checks'">同一方连续 12 手将军。重复的将军局面必须变招，不将军则从头累计。</p>
           <div class="row links"><button class="link" @click="editing=true">编辑棋局</button><button class="link" @click="config(true)">保存方案</button><button class="link" @click="config(false)">读取方案</button><button class="link" @click="setup=blank();fen=undefined;error=''">清空</button></div>
           <p class="chosen">{{fen?'自定义 · ':''}}{{summary(setup)}}</p>
           <p>实验玩法可能失衡，特殊吃法也会移除己方炮座。局内可强制退出。</p>
@@ -173,6 +178,7 @@ function go(){
   </div>
 </template>
 <style scoped>
+.choices.goals{display:grid;grid-template-columns:1fr 1fr;gap:6px}.goal-title{font-weight:700}
 .scene {position:relative;container-type:inline-size;aspect-ratio:1.14;width:100%;isolation:isolate;overflow:clip}
 .sky {position:absolute;left:0;top:0;width:100%}
 h1 {position:absolute;top:22%;left:3%;font:900 20cqw/1.2 var(--brush);letter-spacing:.035em;color:#102f2d;white-space:nowrap;text-shadow:1px 2px 1px #fff5dc}

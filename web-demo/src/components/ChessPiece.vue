@@ -6,7 +6,7 @@ import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
 import type { Piece } from '../pieces'
 
-const props=defineProps<{ atlas: string; before?:Piece; ms?:number; ghost?:boolean; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
+const props=defineProps<{ atlas: string; before?:Piece; rebound?:number; linked?:boolean; ms?:number; ghost?:boolean; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
 
 const emit=defineEmits<{land:[]}>()
 // 暗子保留原位字样到达落点。合成时也先移动原棋子，落下后才显示成品。
@@ -31,8 +31,9 @@ function pieceTransform(at: number) {
 <template>
   <div aria-hidden="true" :data-piece-id="ghost ? undefined : piece.id"
     @transitionend.self="landed"
-    :class="[ghost?'departing':'token', face.side, light, { moving:!!before, selected, recent, advising: destination !== undefined }]"
+    :class="[ghost?'departing':'token', face.side, light, { moving:!!before, rebounding:rebound!==undefined, selected, recent, advising: destination !== undefined }]"
     :style="{ '--travel':ms ? ms+'ms' : undefined, transform: pieceTransform(orient(piece.at,flipped)),
+      '--hit': rebound!==undefined?pieceTransform(rebound):undefined,
       '--origin': pieceTransform(orient(piece.at,flipped)),
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
@@ -40,7 +41,14 @@ function pieceTransform(at: number) {
     <span v-else-if="face.extra" class="disc lettering fused">{{face.name}}</span>
     <span v-else-if="!atlas" class="disc lettering">{{ face.name }}</span>
     <span v-else class="disc" :data-label="face.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[face.kind] * 100 / 6 + '%' }" />
-    <b v-if="piece.frozen||piece.muted" class="effect">{{piece.frozen?'锁':'禁'}}{{piece.frozen||piece.muted}}</b>
+    <div v-if="!ghost" class="badges">
+      <b v-if="piece.frozen" class="effect">锁{{piece.frozen}}</b>
+      <b v-if="piece.muted" class="effect">禁{{piece.muted}}</b>
+      <b v-if="piece.shield" class="effect shield">盾{{piece.shield}}</b>
+      <b v-if="piece.bomb" class="effect bomb">爆{{piece.bomb}}</b>
+      <b v-if="piece.lives||linked" class="effect heart">♥{{piece.lives||'B'}}</b>
+      <b v-if="piece.borrowed" class="effect horse">马</b>
+    </div>
   </div>
 </template>
 
@@ -126,5 +134,19 @@ function pieceTransform(at: number) {
 :is(.token,.departing).red .disc.hidden-face{background:radial-gradient(circle at 40% 28%,#ac4432,#611c15)}
 :is(.token,.departing) .disc.hidden-face::after{content:'暗';position:absolute;right:-10%;bottom:-6%;background:#27231d;color:#ffe5a1;font: bold max(9px,2.1cqw)/1.2 sans-serif;border-radius:3px;padding:1px 2px}
 :is(.token,.departing) .disc.fused {font:bold 3.4cqw var(--brush);background:linear-gradient(130deg,#fff9da,#ecb464);border-color:#834416}
-.effect {position:absolute;bottom:0;right:-5%;font: bold max(10px,2.15cqw)/1.35 sans-serif;background:#273a66;color:white;border-radius:.6cqw;padding:0 .4cqw}
+.badges{position:absolute;bottom:-2%;right:-4%;width:106%;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:1px}
+.effect.shield{background:#086584}
+.effect.bomb{background:#a7330d}
+.effect.heart{background:#93234c}
+.effect.horse{background:#125840}
+.rebounding{animation:rebound .46s both;z-index:7}
+.rebounding .disc{animation:lift-back .46s both}
+@keyframes rebound{
+  0%{transform:var(--origin);animation-timing-function:ease-in}
+  43%,53%{transform:var(--hit);animation-timing-function:ease-out}
+  100%{transform:var(--origin)}
+}
+@keyframes lift-back{0%,100%{transform:none}30%,65%{transform:translateY(-9%) scale(1.045)}}
+@media(prefers-reduced-motion:reduce){.rebounding,.rebounding .disc{animation:none}}
+.effect {font: bold max(10px,2.15cqw)/1.35 sans-serif;background:#273a66;color:white;border-radius:.6cqw;padding:0 .4cqw}
 </style>

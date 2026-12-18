@@ -1,0 +1,83 @@
+// 每次行动只结算一次状态。状态随棋子编号移动；效果、阵亡表和棋谱都属于局面快照。
+import type {Piece,Side} from './pieces.ts'
+import type {Cast,Variant} from './variant.ts'
+import {revivalPoint,revived,row} from './variantMoves.ts'
+
+export type Effect={kind:'block'|'mortar'|'burst'|'revive'|'shield'|'heart'|'fuse'|'clean'|'loss';at:number;from?:number}
+export const guarded=(p:Piece)=>!!p.shield||(p.lives??0)>1
+export function hit(p:Piece):Piece{
+  return p.shield?{...p,shield:undefined}:{...p,lives:p.lives!-1}
+}
+export function cast(g:Variant,a:Cast,fx:Effect[]){
+  const {op,from,to}=a,side=g.turn
+  const p=g.pieces.find(q=>q.at===from)
+  const grave=g.grave
+  if(op==='revive'){
+    const dead=grave.find(q=>q.id===a.id&&q.side===side)
+    if(!dead||dead.kind==='general'||from!==to||revivalPoint(g,dead)!==to)return
+    fx.push({kind:'revive',at:to})
+    return {pieces:[...g.pieces,revived(dead,to)],grave:grave.filter(q=>q!==dead),name:dead.name}
+  }
+  if(!p||p.covered||(op!=='cupid'&&from!==to))return
+  let next:Piece
+  if(op==='freeze'||op==='mute'){
+    if(p.side===side||p.kind==='general'||(op==='freeze'?p.frozen:p.muted))return
+    next={...p,[op==='freeze'?'frozen':'muted']:3}
+  }else{
+    if(p.side!==side||p.kind==='general'&&op!=='clean')return
+    if(op==='borrow'){
+      if(p.kind==='horse'||p.extra==='horse')return
+      next={...p,borrowed:true}
+    }else if(op==='shield'){
+      next={...p,shield:3};fx.push({kind:'shield',at:from})
+    }else if(op==='bomb'){
+      next={...p,bomb:5};fx.push({kind:'fuse',at:from})
+    }else if(op==='clean'){
+      next={...p,frozen:undefined,muted:undefined,bomb:undefined,bond:undefined,lives:undefined,shield:Math.max(p.shield??0,1)}
+      fx.push({kind:'clean',at:from})
+    }else if(op==='cupid'){
+      const b=g.pieces.find(q=>q.at===to)
+      if(!b||b===p||b.side!==side||b.covered||b.kind==='general')return
+      next={...p,lives:3,bond:b.id}
+      fx.push({kind:'heart',at:from},{kind:'heart',at:to})
+    }else return
+  }
+  return {pieces:g.pieces.map(q=>q===p?next:q),grave,name:p.name}
+}
+const dec=(n:number|undefined)=>n&&n>1?n-1:undefined
+export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[]){
+  const bursts:Piece[]=[]
+  let pieces=input.map(p=>{
+    // 防护按对方的行动计时。定身、禁吃与引信按所属方的后续行动计时。
+    if(p.side!==side)return p.shield?{...p,shield:dec(p.shield)}:p
+    if(!p.frozen&&!p.muted&&!p.bomb&&!p.borrowed)return p
+    if(p.bomb===1)bursts.push(p)
+    return {...p,frozen:dec(p.frozen),muted:dec(p.muted),bomb:dec(p.bomb),borrowed:undefined}
+  })
+  function removeWhen(predicate:(p:Piece)=>boolean){
+    pieces=pieces.filter(p=>{
+      if(!predicate(p))return true
+      dead.push(p)
+      return false
+    })
+  }
+  // 殉情跟踪 B 的身份。合成不算死亡，合成子真正阵亡时才触发。
+  function hearts(){
+    let count
+    do{
+      count=dead.length
+      removeWhen(p=>{
+        if(p.bond===undefined||!dead.some(q=>q.id===p.bond||q.sources?.includes(p.bond!)))return false
+        fx.push({kind:'loss',at:p.at});return true
+      })
+    }while(count!==dead.length)
+  }
+  if(dead.length)hearts()
+  for(const bomb of bursts){
+    if(!pieces.some(q=>q.id===bomb.id))continue
+    fx.push({kind:'burst',at:bomb.at})
+    removeWhen(p=>Math.abs(row(p.at)-row(bomb.at))<=1&&Math.abs(p.at%9-bomb.at%9)<=1)
+    hearts()
+  }
+  return pieces
+}

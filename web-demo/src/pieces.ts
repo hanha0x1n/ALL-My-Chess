@@ -11,6 +11,11 @@ export interface Piece {
   sources?: [number,number]
   covered?: boolean
   veilId?: number        // 揭开后保留原暗子编号，让棋盘能把暗面移到终点再换字。
+  shield?: number       // 剩余防护回合，首次抵挡时清空
+  bomb?: number         // 自爆前剩余的己方行动次数
+  lives?: number
+  bond?: number         // 殉情跟踪另一枚棋子的编号，不跟踪落点
+  borrowed?: boolean
   frozen?: number
   muted?: number
   readonly id: number    // 同一局内不变，哪怕两个炮长得一样，也能分别跟踪。

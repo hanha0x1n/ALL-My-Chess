@@ -153,11 +153,12 @@ export interface Feedback {
 export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedback {
   const hits=new Set<Cue>()
   const step=g.last!
-  const actor=g.pieces.find(p=>p.at===step.to)!
+  const stationary=(g as Partial<Variant>).fx?.some(e=>e.kind==='mortar'||e.kind==='block'&&e.from!==undefined)
+  const actor=g.pieces.find(p=>p.at===(stationary?step.from:step.to))
   const {attackers,captureInfo}=tacticalBoard(g)
   const action=(g as Partial<Variant>).action
   const source=before.pieces.find(p=>p.at===step.from)
-  const moved=!action||action.op==='walk'||action.op==='borrow'
+  const moved=(!action||action.op==='walk')&&!(g as Partial<Variant>).fx?.some(e=>e.kind==='block'&&e.from!==undefined)
   const victim=moved?(action?.taken!==undefined?opening().find(p=>p.id===action.taken):before.pieces.find(p=>p.at===step.to)):undefined
   const openingPiece=source??actor
   const capture=victim ? victim.side===before.turn?'take':has(victim,'rook') ? 'rook' : 'take' : undefined
@@ -169,7 +170,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     if (victim.kind==='advisor') hits.add('advisor')
     if (victim.kind==='elephant') hits.add('elephant')
   }
-  if (moved && ply===1 && before.turn==='red' && before.pieces.length===32) {
+  if (moved && openingPiece && ply===1 && before.turn==='red' && before.pieces.length===32) {
     if (openingPiece.kind==='horse' && ((step.from===82 && step.to===65) || (step.from===88 && step.to===69))) hits.add('knight')
     if (openingPiece.kind==='elephant' && [83,87].includes(step.from) && step.to===67) hits.add('bishop')
     if (openingPiece.kind==='cannon' && [64,70].includes(step.from) && step.to===67) hits.add('center')
@@ -195,10 +196,10 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
       }
     }
     const targets=g.pieces.filter(p=>p.side===g.turn && major(p))
-    const priorActors=origins(before,actor)
+    const priorActors=actor?origins(before,actor):[]
     const priorBoard=tacticalBoard(before)
     // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
-    if(actor.side===before.turn && action?.op!=='freeze' && action?.op!=='mute' &&
+    if(actor?.side===before.turn &&
         !canTakeActor(g,actor))for (const [i,x] of targets.entries()) {
       for (const y of targets.slice(i+1)) {
         const cue=pairCue(g,actor,x,y)

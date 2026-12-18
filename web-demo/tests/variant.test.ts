@@ -2,7 +2,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {threats as variantLights,variantHints} from '../src/boardView.ts'
-import {begin,blank,actions,advance,checked,plays,variantReplay,groups,type Flag,type Op,type Variant,type Setup} from '../src/variant.ts'
+import {afterSkill,begin,blank,actions,advance,checked,plays,variantReplay,groups,type Flag,type Op,type Variant,type Setup} from '../src/variant.ts'
 import {chooseVariant} from '../src/variantAI.ts'
 import {drawWarning} from '../src/rules/adjudication.ts'
 import {quietLine} from './positions.ts'
@@ -22,8 +22,8 @@ test('70 回合才提示，90 回合判和时不再提示',()=>{
 test('全部关闭回到普通走法，禁用项和坏配置不能混入',()=>{
   assert.ok(run(init(),64,67))
   assert.ok(!run(init(),54,55))
-  assert.ok(!run(init('advisor'),54,37,'borrow'))
-  assert.ok(!run(init('pawn'),0,0,'freeze'))
+  assert.ok(!afterSkill(run(init('advisor'),54,45),{op:'borrow',from:45,to:45}))
+  assert.ok(!afterSkill(run(init('pawn'),54,45),{op:'freeze',from:0,to:0}))
   assert.ok(!run(init('rc'),81,82,'merge'))
   for(const bad of [['pawn','pawn'],['constructor'],['missing'],null])
     assert.throws(()=>begin({...blank(),flags:bad as Flag[]}))
@@ -44,20 +44,24 @@ test('出宫仍禁将帅照面和送将，编辑器受规则约束',()=>{
   assert.throws(()=>begin(s,fen.replace('3k5','4k4')))
   assert.throws(()=>begin(blank(),fen.replace('9/4K4','4K4/9')))
 })
-test('借马仅一手，蹩腿、重复施放、定身将帅均被拒绝',()=>{
-  const g=init('borrow','freeze')
-  const n=run(g,54,37,'borrow')
+test('借马留到己方下一手，蹩腿、重复施放、定身将帅均被拒绝',()=>{
+  const g=init('borrow','freeze'),step=run(g,56,47)
+  const n=afterSkill(step,{op:'borrow',from:54,to:54})!
   assert.ok(n);assert.equal(n.turn,'black')
-  assert.ok(!run(g,81,74,'borrow'))
-  assert.ok(!run(g,4,4,'freeze'))
-  assert.ok(!run(run(n,27,36),56,39,'borrow'))
+  assert.ok(!afterSkill(step,{op:'freeze',from:4,to:4}))
+  const red=run(n,27,36)
+  assert.ok(run(red,54,37))
+  const skip=run(red,58,49)
+  assert.ok(!at(skip,54)?.borrowed)
+  assert.ok(!afterSkill(skip,{op:'borrow',from:54,to:54}))
   assert.deepEqual(g.stats.red.used,[])
 })
 test('定身按敌方行动逐次减一，不能靠合成解除，悔棋与回放可还原',()=>{
   const history=[init('freeze','rh')]
-  for(const next of [[0,0,'freeze'],[27,36],[54,45],[29,38],[56,47],[33,42]] as const){
-    const [from,to,op]=next
-    history.push(run(history.at(-1)!,from,to,op))
+  history.push(afterSkill(run(history[0]!,58,49),{op:'freeze',from:0,to:0})!)
+  for(const next of [[27,36],[54,45],[29,38],[56,47],[33,42]] as const){
+    const [from,to]=next
+    history.push(run(history.at(-1)!,from,to))
   }
   assert.deepEqual(history.map(g=>at(g,0)?.frozen),[undefined,3,2,2,1,1,undefined])
   assert.ok(!run(history[1]!,0,1,'merge'));assert.ok(!run(history[1]!,0,9))
@@ -65,7 +69,7 @@ test('定身按敌方行动逐次减一，不能靠合成解除，悔棋与回�
   assert.deepEqual(variantReplay(history[0]!.rules,undefined,plays(history)),history)
 })
 test('禁吃可走空点，不得吃子或合成',()=>{
-  const g=run(init('mute','hc'),19,19,'mute')
+  const g=afterSkill(run(init('mute','hc'),54,45),{op:'mute',from:19,to:19})!
   assert.ok(run(g,19,20));assert.ok(!run(g,19,82));assert.ok(!run(g,19,1,'merge'))
 })
 test('阵前最多三对，成品保留来源且不再合成，局内可留炮位并交出行棋权',()=>{
@@ -84,14 +88,14 @@ test('三类成品可分别使用两种走法',()=>{
     assert.ok(run(g,to,a),k+' '+a);assert.ok(run(g,to,b),k+' '+b)
   }
 })
-test('炮座连吃、首吃与三子目标，终局后禁止再走',()=>{
-  const g=run(begin({...blank(),flags:['blast'],goal:'first'}),64,1)
+test('炮吃炮座计两子，第十子达标后锁定终局',()=>{
+  const start=begin({...blank(),flags:['blast'],goal:'ten'})
+  const n=run(start,64,1)
+  assert.equal(n.stats.red.score,2);assert.ok(!at(n,19));assert.ok(!n.end)
+  start.stats.red.score=8
+  const g=run(start,64,1)
   assert.equal(g.end,'goal');assert.equal(g.winner,'red')
-  assert.equal(g.stats.red.score,2);assert.ok(!at(g,19))
   assert.ok(!run(g,27,36))
-  const n=run(begin({...blank(),flags:['blast'],goal:'three'}),64,1)
-  assert.ok(!n.end)
-  assert.equal(run(run(n,27,36),70,7).end,'goal')
 })
 test('两类揭棋只记录已经翻出的身份，不能指定结果，沙盘不改变实战',()=>{
   for(const veil of ['camp','mixed'] as const){
@@ -145,7 +149,9 @@ test('房间自定义黑先，校验合成和技能，双方看到相同记录',
   send(a,{type:'configure',setup:{...blank(),flags},fen:toFen({...start(),turn:'black'}),opening:[],preset:0})
   for(const p of [a,b])send(p,{type:'ready'})
   send(b,{type:'variant',play:{op:'merge',from:0,to:1}})
-  send(a,{type:'variant',play:{op:'freeze',from:1,to:1}})
+  send(b,{type:'skill'})
+  send(a,{type:'variant',play:{op:'walk',from:54,to:45}})
+  send(a,{type:'skill',choice:{op:'freeze',from:1,to:1}})
   assert.throws(()=>send(b,{type:'variant',play:{op:'walk',from:1,to:10}}))
   assert.deepEqual(r.view(a,200).plays,r.view(b,200).plays)
 })
@@ -175,7 +181,7 @@ test('变体风险提示考虑回吃、定身、禁吃和己方视角',()=>{
   assert.equal(variantLights(g,'black').get(80),'opportunity')
   assert.equal(variantHints(g,'walk',80).get(79),'risky')
   for(const op of ['freeze','mute'] as const){
-    const n=run(g,72,72,op)
+    const n=afterSkill(run(g,85,86),{op,from:72,to:72})!
     assert.equal(variantLights(n,'red').get(80),undefined)
   }
 })

@@ -2,6 +2,9 @@
      点击在有效圆内才上报编号，键盘仍可直接激活。由 App.vue 决定选子或落子，棋局数据由外部传入。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, shallowRef, watch } from 'vue'
+import BoardEffects from './BoardEffects.vue'
+import type {Variant} from '../variant'
+import type {Effect} from '../variantSkills'
 import { travelMs } from '../moveTiming'
 import { usePieceAtlas } from '../pieceAtlas'
 import { orient, threats, type MoveHints } from '../boardView'
@@ -14,7 +17,7 @@ import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ view?: 'live'|'review'|'trial'|'preview'; perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
+const props = defineProps<{ view?: 'live'|'review'|'trial'|'preview'; moveIndex?:number; marked?:Set<number>; perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
 const emit = defineEmits<{ choose: [at: number]; mateDone: [] }>()
 
 // 棋盘根据实际终局播放，独立于语音开关、走子来源和联网补回的步数。
@@ -85,6 +88,26 @@ watch(()=>props.game.pieces,(pieces,old)=>{
   landing=window.setTimeout(land,ms+60)
 })
 onUnmounted(()=>window.clearTimeout(landing))
+// 同一手追加技能时只播放新增效果。撤回与切换模式不重放攻击。
+const events=shallowRef<Effect[]>([])
+const eventId=shallowRef(0)
+const bounce=computed(()=>events.value.find(e=>e.kind==='block'&&e.from!==undefined))
+let expiry:number
+watch([()=>props.game,()=>props.view,()=>props.moveIndex],([next,view,index],[prior,oldView,previous])=>{
+  const g=next as Partial<Variant>,old=prior as Partial<Variant>
+  if(!g.action||!g.fx?.length||view==='preview'||view!==oldView||(index??0)<(previous??0)){
+    events.value=[];return
+  }
+  const same=old.action?.from===g.action.from&&old.action?.to===g.action.to&&old.turn===g.turn
+  if(same&&old.action?.skill?.op===g.action.skill?.op)return
+  const fresh=same?g.fx.slice(old.fx?.length??0):g.fx
+  if(!fresh.length)return
+  eventId.value++
+  events.value=fresh
+  window.clearTimeout(expiry)
+  expiry=window.setTimeout(()=>events.value=[],900)
+})
+onUnmounted(()=>window.clearTimeout(expiry))
 const atlas = usePieceAtlas()
 const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 
@@ -96,7 +119,10 @@ function describe(at: number, piece?: Piece) {
     props.game.last?.to === at ? '，上一步落点' : ''
   const light = lights.value.get(at)
   return point + trace + (piece?.covered ? labels[piece.side]+'暗子，按'+piece.name+'走' : piece ? labels[piece.side] + piece.name : '空位') +
-    (piece?.frozen?'，定身剩余'+piece.frozen:piece?.muted?'，禁吃剩余'+piece.muted:'') +
+    (piece?.frozen?'，定身剩余'+piece.frozen:'')+(piece?.muted?'，禁吃剩余'+piece.muted:'')+
+    (piece?.shield?'，护盾'+piece.shield:'')+(piece?.bomb?'，自爆'+piece.bomb:'')+
+    (piece?.lives?'，剩余生命'+piece.lives:'')+(piece?.borrowed?'，借马':'')+
+    (props.marked?.has(at)?'，可选技能目标':'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
     (props.targets?.get(at) === 'risky' ? '，可走，可能丢子或换亏' :
       props.targets?.has(at) ? (piece ? '，可吃' : '，可走') : '')
@@ -111,7 +137,7 @@ function describe(at: number, piece?: Piece) {
       <!-- 交叉点负责点击，棋子图层只负责显示。棋子移动后仍保留原来的身份。 -->
       <button v-for="{ piece, at } in cells" :key="at" class="point" :data-at="at"
         :aria-label="describe(at,piece)" :aria-pressed="selected===at" :disabled="playing || finished(game)"
-        :class="{ origin: showRecent !== false && game.last?.from === at, legal: targets?.has(at), risky: targets?.get(at) === 'risky', capture: !!piece,
+        :class="{ marked:marked?.has(at), origin: showRecent !== false && game.last?.from === at, legal: targets?.has(at), risky: targets?.get(at) === 'risky', capture: !!piece,
           check: game.checked && piece?.kind === 'general' && piece.side === game.turn }" @click="choosePoint($event, at)" />
       <svg v-if="route" class="route" viewBox="0 0 9 10" aria-hidden="true">
         <line v-bind="route" stroke="#144269" stroke-width=".13"/>
@@ -125,14 +151,19 @@ function describe(at: number, piece?: Piece) {
         :before="flight?.id===piece.id ? flight.before : undefined" :ms="flight?.id===piece.id ? flight.ms : undefined"
         @land="land"
         :flipped="flipped" :light="lights.get(piece.at)"
+        :linked="game.pieces.some(q=>q.bond===piece.id||q.bond!==undefined&&piece.sources?.includes(q.bond))"
+        :rebound="bounce?.from===piece.at ? screen(bounce.at) : undefined"
         :destination="advice?.from === piece.at ? screen(advice.to) : undefined"
         :selected="selected === piece.at" :recent="showRecent !== false && game.last?.to === piece.at" />
+      <BoardEffects v-if="events.length" :key="eventId" :effects="events" :flipped="flipped"/>
     </div>
     <MateScene v-if="mate" :key="view" :last="game.last" :matches="mate" @done="dismissMate"/>
   </div>
 </template>
 
 <style scoped>
+.point.marked{box-shadow:inset 0 0 0 .45cqw #0c879a,inset 0 0 0 .7cqw #fffbe5;border-radius:24%}
+
 /* 木框、底纹和线条颜色。更换主题时先看这里。 */
 .frame {
   position: relative;

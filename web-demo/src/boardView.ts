@@ -3,6 +3,7 @@ import { finished, legalMoves, move, type Game, type Side } from './game.ts'
 import { POINT_COUNT } from './coordinates.ts'
 import {opposite} from './rules/movement.ts'
 import {exposed,tacticalBoard} from './tacticalBoard.ts'
+import {goalOutcome} from './variantGoals.ts'
 import {actions,previewAction,type Op,type Variant} from './variant.ts'
 
 export const orient = (at: number, flipped = false) => flipped ? POINT_COUNT - 1 - at : at
@@ -45,10 +46,12 @@ export function variantHints(g:Variant,op:Op,from:number){
   for(const a of actions(g,op,from)){
     const n=previewAction(g,a)
     if(!n)continue
-    const goal=g.rules.goal
-    const won=goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)
-    const target=n.pieces.find(p=>p.at===a.to)!
-    map.set(a.to,!won&&target.side===g.turn&&exposed(n,target)?'risky':'safe')
+    const outcome=goalOutcome(n)
+    const stationary=n.fx.some(e=>e.kind==='mortar'||e.kind==='block'&&e.from!==undefined)
+    const target=n.pieces.find(p=>p.at===(stationary?a.from:a.to))
+    const risk=outcome?!!outcome.winner&&outcome.winner!==g.turn:
+      !target||target.side===g.turn&&exposed(n,target)
+    map.set(a.to,risk?'risky':'safe')
   }
   return map
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {start,legalMoves,move,type Game} from '../src/game.ts'
 import {opposite} from '../src/rules/movement.ts'
 import {analyse,voiceCue} from '../src/tactics.ts'
-import {advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
+import {actions,afterSkill,advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
 import {toFen} from '../src/positionCode.ts'
 import {threats} from '../src/boardView.ts'
 import {setup} from './positions.ts'
@@ -58,13 +58,14 @@ for(const flag of ['freeze','mute','borrow','rh'] as const){
     const plain=begin({...blank(),flags:['advisor']},fen)
     assert.ok(analyse(plain,advance(plain,attack)!,25).hits.includes('trap'))
     const prev=begin({...blank(),flags:[flag]},fen)
+    if(flag==='borrow')prev.pieces=prev.pieces.map(p=>p.at===4?{...p,borrowed:true}:p)
     const g=advance(prev,attack)!
     const old=JSON.stringify(g)
     assert.equal(analyse(prev,g,25).hits.includes('trap'),false)
     assert.equal(JSON.stringify(g),old)
-    const action:Play=flag==='borrow'?{op:flag,from:4,to:11}:
-      flag==='rh'?{op:'merge',from:0,to:1}:{op:flag,from:11,to:11}
-    const rescued=advance(g,action)!
+    const rescued=flag==='borrow'?advance(g,{op:'walk',from:4,to:11})!:
+      flag==='rh'?advance(g,{op:'merge',from:0,to:1})!:
+      afterSkill(advance(g,actions(g).next().value!)!,{op:flag,from:11,to:11})!
     assert.equal(threats(rescued,'black').has(flag==='rh'?1:0),false)
   })
 }

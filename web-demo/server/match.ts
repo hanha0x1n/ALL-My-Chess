@@ -1,5 +1,5 @@
 // 房间裁判。只有这里能修改正式局面、时钟和席位，网络层只负责收发。
-import { advance, begin, plays, special, validateSetup, type Variant, type Setup } from '../src/variant.ts'
+import { advance, afterSkill, canCast, skillWindow, begin, plays, special, validateSetup, type Variant, type Setup } from '../src/variant.ts'
 import { randomBytes, randomInt } from 'node:crypto'
 import { current, createSession, undo, type Session } from '../src/session.ts'
 import { labels, move, type Side } from '../src/game.ts'
@@ -41,6 +41,7 @@ export class Room {
   rev=0
   round=1
   phase:RoomView['phase']='waiting'
+  skillUntil?:number
   pending:RoomView['pending']
   note=''
   clock=newClock(0,false,0)
@@ -69,7 +70,7 @@ export class Room {
   join(password:string,now:number,supportsVariants=true) {
     requireThat(password===this.password,'房间密码错误')
     requireThat(!this.closed && !this.players.black && this.phase==='waiting','房间已满或正在对局')
-    requireThat(!this.setup||supportsVariants,'请使用 v9.9.2 或更新的客户端加入特殊对局')
+    requireThat(!this.setup||supportsVariants,'请使用 v9.11 或更新的客户端加入特殊对局')
     const guest=new Guest(now,supportsVariants)
     this.players.black=guest
     this.changed('好友已加入')
@@ -90,6 +91,13 @@ export class Room {
     }
     if (this.phase!=='playing') return
     const game=current(this.match)
+    // 技能窗口由房间计时。长轮询晚醒也只从实际截止时刻开始扣下一方的时间。
+    if(this.skillUntil!==undefined){
+      if(now<this.skillUntil)return
+      resume(this.clock,this.skillUntil)
+      this.skillUntil=undefined
+      this.changed('技能时间到，已跳过')
+    }
     const expired=clocks(this.clock,game.turn,now).expired
     if (expired) this.end(now,expired,opposite(game.turn))
   }
@@ -101,6 +109,7 @@ export class Room {
   finish(now:number) {
     pause(this.clock,now)
     this.pending=undefined
+    this.skillUntil=undefined
     this.phase='ended'
   }
   view(guest:Guest,now:number):RoomView {
@@ -112,7 +121,7 @@ export class Room {
     return { setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
-      phase:this.phase, pending:this.pending, note:this.note, clock:this.clock,
+      phase:this.phase, skillUntil:this.skillUntil, pending:this.pending, note:this.note, clock:this.clock,
       fen:this.fen, opening:this.opening, steps:this.setup?[]:stepsOf(this.match.history), game:visible, messages:this.messages }
   }
   // 每次指令带唯一编号和发出时看到的版本。网络重试返回现状，旧局上的操作拒绝执行。
@@ -207,6 +216,19 @@ export class Room {
     }
     requireThat(this.phase==='playing','对局已暂停')
     const game=current(this.match)
+    if(this.skillUntil!==undefined){
+      requireThat(a.type==='skill'&&side!==game.turn,'请等待本手技能结算')
+      if(a.choice!==undefined){
+        const next=afterSkill(game as Variant,a.choice)
+        requireThat(next,'技能或目标不可用')
+        this.match.history[this.match.history.length-1]=next
+        if(next.end)this.finish(now)
+      }
+      this.skillUntil=undefined
+      if(!current(this.match).end)resume(this.clock,now)
+      this.changed(a.choice?'':'已跳过技能')
+      return
+    }
     if(a.type==='variant'){
       requireThat(this.setup && side===game.turn,'模式不符或还没轮到你')
       const next=advance(game as Variant,a.play)
@@ -215,6 +237,10 @@ export class Room {
       this.match.history.push(next)
       this.pending=undefined
       if(next.end)this.finish(now)
+      else if(this.setup&&canCast(next as Variant)){
+        pause(this.clock,now)
+        this.skillUntil=now+skillWindow
+      }
       this.changed(next.end?'对局结束':'')
       return
     }
@@ -260,6 +286,7 @@ export class Room {
     throw new RoomError('未知操作')
   }
   reset(initial?:Session['history'][number]) {
+    this.skillUntil=undefined
     this.clock=newClock(this.clock.preset,false,0)
     this.clock.since=null
     this.clock.fen=this.fen

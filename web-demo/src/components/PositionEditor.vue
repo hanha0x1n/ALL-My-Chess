@@ -4,7 +4,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { opening, start, type Game, type Piece } from '../game'
 import { parseFen, toFen, draftKey } from '../positionCode'
-import {begin,special,type Setup} from '../variant'
+import {combos,begin,special,type Setup} from '../variant'
 import type {Step} from '../rules/movement'
 import ChessBoard from './ChessBoard.vue'
 
@@ -124,7 +124,7 @@ onUnmounted(()=>{window.removeEventListener('chess-back',close);window.removeEve
         <button v-for="p in types.filter(p=>p.side===side)" :key="p.id" :class="side" :aria-pressed="typeof brush==='object'&&brush.id===p.id"
           :disabled="!slots(p).length" @click="merge=false;brush=p;selected=null;message=''">{{p.name}}<small>{{slots(p).length}}</small></button>
       </div>
-      <button v-if="rules.flags.some(k=>['rh','hc','rc'].includes(k))" :aria-pressed="merge" @click="merge=!merge;selected=null;message=merge?'依次选两枚同方棋子，保留第二枚位置':''">阵前合成 · {{pairs.length}}</button>
+      <button v-if="rules.flags.some(k=>Object.hasOwn(combos,k))" :aria-pressed="merge" @click="merge=!merge;selected=null;message=merge?'依次选两枚同方棋子，保留第二枚位置':''">阵前合成 · {{pairs.length}}</button>
       <div class="bar">
         <button :aria-pressed="brush==='move'" @click="merge=false;brush='move';selected=null">移动</button>
         <button :aria-pressed="brush==='erase'" @click="merge=false;brush='erase';selected=null">移除</button>

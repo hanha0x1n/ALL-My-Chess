@@ -1,3 +1,4 @@
+import {afterSkill} from '../src/variant.ts'
 // 揭棋回归使用已记录的身份，从而稳定复现暗子首次行棋、误伤、连续将军和将死。
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
@@ -137,8 +138,8 @@ test('揭子、合成和定身不触发吃子词，己方明子不能当作暗�
   const normal=advance(face,walk(0,9,0),true)!
   assert.equal(advance(normal,walk(81,82)),undefined)
   const setup=begin({...blank(),flags:['rh','freeze']})
-  for(const play of [{op:'merge',from:81,to:82},{op:'freeze',from:0,to:0}] as const){
-    const n=advance(setup,play)!
+  const merged=advance(setup,{op:'merge',from:81,to:82})!
+  for(const n of [merged,afterSkill(merged,{op:'freeze',from:0,to:0})!]){
     assert.equal(analyse(setup,n,1).capture,undefined)
   }
 })

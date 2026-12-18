@@ -1,11 +1,11 @@
 // 网页、APK 与房间服务共用的协议。rev 只管棋局，seq 还包含在线状态与聊天。
-import type { Setup, Play } from './variant.ts'
+import type { Setup, Play, Cast } from './variant.ts'
 import type { Game, Side } from './game.ts'
 import type { Clock } from './localMatch.ts'
 import type { Step } from './rules/movement.ts'
 
-// 揭棋须走后揭开。旧客户端仍能发起原地翻子，特殊房间要求协议一致。
-export const variantVersion=992
+// 特殊房间双方使用相同版本，保证五秒技能时限和棋谱格式一致。
+export const variantVersion=9110
 export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] as const
 // 大厅和各玩法开房使用同一份配置。四位房号、密码与席位不属于棋局配置。
 export type RoomOptions={preset:number;setup?:Setup;fen?:string}
@@ -22,6 +22,7 @@ export type Action =
   | ({ type:'configure'; opening:Step[] } & RoomOptions)
   | { type:'ready' | 'leave' | 'resume' | 'resign' | 'rematch' }
   | { type:'variant'; play:Play }
+  | { type:'skill'; choice?:Cast }
   | { type:'move'; from:number; to:number }
   | { type:'ask'; kind:Proposal }
   | { type:'answer'; agree:boolean }
@@ -37,6 +38,7 @@ export interface RoomView {
   opponent:'empty'|'online'|'offline'
   ready:Side[]
   phase:'waiting'|'playing'|'paused'|'ended'
+  skillUntil?:number
   pending?:{ side:Side; kind:Proposal }
   note:string
   clock:Clock

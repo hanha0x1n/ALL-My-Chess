@@ -71,6 +71,10 @@ function launchVariant(config:Launch){
 function restoreVariant(){
   try{
     const data=JSON.parse(localStorage.getItem(variantKey)??'null')
+    if(['first','three'].includes(data.launch.setup.goal)||data.list.some((a:Play)=>['borrow','freeze','mute'].includes(a.op))){
+      warning.value='此旧对局使用已移除的胜负条件或独立技能回合，请用旧版继续。'
+      return
+    }
     const c=data.clock
     if(!Number.isInteger(c.preset)||!presets[c.preset]||
       (data.launch.level!==undefined&&(!Number.isInteger(data.launch.level)||!levels[data.launch.level]))||c.preset!==data.launch.preset||!Array.isArray(c.spent)||c.spent.length!==data.list.length||
