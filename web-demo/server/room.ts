@@ -56,7 +56,7 @@ export function createRoom(standalone=false) {
         if (rooms.size>=100) throw new RoomError('测试服务已满')
         code=roomNumber(rooms)
         const fresh=new Room(data.password??'',now,data.variantVersion===variantVersion)
-        if((data.setup!==undefined||data.untimed)&&data.variantVersion!==variantVersion)throw new RoomError('请升级至 v9.13 后再开特殊房间')
+        if((data.setup!==undefined||data.untimed)&&data.variantVersion!==variantVersion)throw new RoomError('请升级至 v9.14 后再开特殊房间')
         // 先校验整套选项再公布房号。自定义局面和时限不会短暂退回默认开局。
         if(data.setup!==undefined||data.fen!==undefined||data.preset!==undefined||data.untimed!==undefined)
           fresh.act(fresh.host,'initial',0,{type:'configure',preset:data.preset===undefined?0:data.preset,opening:[],setup:data.setup,fen:data.fen,untimed:data.untimed},now)

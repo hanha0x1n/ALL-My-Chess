@@ -192,9 +192,9 @@ test('房间五秒停表、拒绝越权和过期施法，回放与悔棋将技�
   assert.throws(()=>send(red,shield,8100))
 })
 
-test('27 个开关同时启用，四种目标下逐手核对双方技能、棋子身份和回放',()=>{
+test('28 个开关同时启用，四种目标下逐手核对双方技能、棋子身份和回放',()=>{
   const flags=groups.flatMap(g=>g.items.map(([k])=>k))
-  assert.equal(flags.length,27)
+  assert.equal(flags.length,28)
   let seed=911
   function choose<T>(list:T[]){
     seed=(Math.imul(1664525,seed)+1013904223)>>>0

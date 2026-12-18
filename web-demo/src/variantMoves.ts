@@ -70,7 +70,7 @@ function loanReaches(p:Piece,kind:LoanKind,to:number,b:Board,s:Setup){
 }
 
 // 普通着法返回 -1，炮击返回炮座位置。合成子只有真正隔子吃时才触发炮的效果。
-export function path(p:Piece,to:number,b:Board,s:Setup){
+function route(p:Piece,to:number,b:Board,s:Setup){
   if(!isPosition(to)||p.at===to||p.frozen||(p.muted||p.lives)&&b[to])return
   // 暗炮仍须找出实际炮座，供迫击炮、炮吃炮座和护盾结算。只用原位棋种，不读取底牌。
   if(p.covered&&p.kind!=='cannon')return reaches(b,p,to)?-1:undefined
@@ -89,6 +89,21 @@ export function path(p:Piece,to:number,b:Board,s:Setup){
       break
     }
   }
+}
+// 仅限制有炮座的直接吃马。暗子看原位，合成子看两种身份，車炮的直吃不受限。
+export const horseBanPlies=5
+function protectedHorse(target:Piece|undefined,s:Setup,ply:number){
+  return ply<horseBanPlies&&target&&hasKind(target,'horse')&&s.flags.includes('openingHorse')
+}
+export function path(p:Piece,to:number,b:Board,s:Setup,ply=0){
+  const screen=route(p,to,b,s)
+  if(screen!==undefined&&screen>=0&&protectedHorse(b[to],s,ply))return
+  return screen
+}
+export function blockedCannonShot(g:Variant,from:number,to:number){
+  if(g.ply>=horseBanPlies||!g.rules.flags.includes('openingHorse'))return false
+  const b=boardOf(g.pieces),p=b[from]
+  return !!p&&!!protectedHorse(b[to],g.rules,g.ply)&&(route(p,to,b,g.rules)??-1)>=0
 }
 export function checked(pieces:Piece[],side:Side,rules:Setup){
   const b=boardOf(pieces), king=pieces.find(p=>p.side===side&&p.kind==='general')
@@ -121,7 +136,7 @@ export function revivalPoint(g:Variant,p:Piece){
     const b=boardOf(pieces)
     const attacked=pieces.some(q=>{
       if(q.side===side)return false
-      const screen=path(q,at,b,g.rules)
+      const screen=path(q,at,b,g.rules,g.ply)
       if(screen===undefined)return false
       const mortar=screen>=0&&g.rules.flags.includes('mortar')
       const after=pieces.filter(x=>x!==piece&&!(x.at===screen&&g.rules.flags.includes('blast')))

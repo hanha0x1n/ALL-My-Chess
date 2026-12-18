@@ -10,15 +10,15 @@ import {isPosition} from './coordinates.ts'
 export function tacticalBoard(g:Game){
   if(!('rules' in g))return {attackers,captureInfo,simulate}
   const v=g as Variant
-  function attack(pieces:Piece[],to:number,side:Side){
+  function attack(pieces:Piece[],to:number,side:Side,ply=v.ply){
     if(!isPosition(to))return []
     const b=boardOf(pieces)
-    return pieces.filter(p=>p.side===side&&path(p,to,b,v.rules)!==undefined)
+    return pieces.filter(p=>p.side===side&&path(p,to,b,v.rules,ply)!==undefined)
   }
-  function trial(pos:Position,from:number,to:number){
+  function trial(pos:Position,from:number,to:number,ply=v.ply){
     if(!isPosition(to))return
     // 允许在已结束的棋盘上临时移去配合棋子，检验它是否确实封住逃将路线。
-    return previewAction({...v,pieces:pos.pieces,turn:pos.turn,end:undefined,winner:undefined},{op:'walk',from,to})
+    return previewAction({...v,ply,pieces:pos.pieces,turn:pos.turn,end:undefined,winner:undefined},{op:'walk',from,to})
   }
   function capture(pieces:Piece[],from:number,to:number){
     const p=pieces.find(x=>x.at===from),victim=pieces.find(x=>x.at===to)
@@ -27,9 +27,9 @@ export function tacticalBoard(g:Game){
     if(!after||after.pieces.some(q=>q.id===victim.id))return
     const attacker=after.pieces.find(q=>q.id===p.id)
     const square=attacker?.at??to
-    const defenders=attacker?attack(after.pieces,square,opposite(p.side)):[]
+    const defenders=attacker?attack(after.pieces,square,opposite(p.side),after.ply):[]
     const replies=defenders.filter(x=>{
-      const reply=trial(after,x.at,square)
+      const reply=trial(after,x.at,square,after.ply)
       return reply&&!reply.pieces.some(q=>q.id===p.id)
     })
     return {root:replies.length?'protected' as const:defenders.length?'pinned' as const:'unprotected' as const,defenders,replies}

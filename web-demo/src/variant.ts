@@ -8,7 +8,7 @@ import {isPosition} from './coordinates.ts'
 import {opposite,type Step} from './rules/movement.ts'
 import {drawLimit} from './rules/adjudication.ts'
 
-import {boardOf,checked,combination,combos,homeAllowed,path,revivalPoint,row} from './variantMoves.ts'
+import {boardOf,checked,combination,combos,homeAllowed,horseBanPlies,path,revivalPoint,row} from './variantMoves.ts'
 import {cast,guarded,hit,mergedLoan,resolveEffects,type Effect} from './variantSkills.ts'
 import {checkKey,goalOutcome,goals,type Goal} from './variantGoals.ts'
 export {boardOf,checked,combination,combos,path,revivalPoint}
@@ -24,6 +24,7 @@ export const groups=[
     ['eight','八方士','士、仕可向周围八方向走一步，不能出九宫'],
     ['diagonal','长斜象','象、相沿斜线走任意格，可过河，遇子不能穿越'],
     ['step','象直行','象、相额外可向上下左右走一格'],
+    ['openingHorse','开局禁炮打马','双方合计前 5 手，炮不能隔子打马，第 6 手起解除'],
     ['blast','炮吃炮座','隔子吃时一并吃掉炮座，不能以将帅作炮座']]},
   {title:'技能',icon:'术',items:[
     ['borrow','借马','走前或走后施放，两回合内可借马步一次，只能走空点，可将军'],
@@ -74,6 +75,7 @@ export interface Variant extends Game{
   grave:Piece[]
   fx:Effect[]
   stats:Record<Side,Stats>
+  ply:number // 已完成的手数。阵前合成与施放技能不占手，吃子只清零 quiet。
   quiet:number
   prepared?:Cast // 行棋前选好的技能，仅存在于当前手的临时局面
   action?:Play
@@ -91,14 +93,16 @@ function join(g:Variant,a:Piece,b:Piece,pre:boolean){
 }
 function key(g:Variant){
   const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted,p.shield,p.lives,p.bond,p.bomb,p.loan?.kind,p.loan?.turns,p.checkAs].join(':')).sort()
-  return JSON.stringify([g.turn,pieces,g.stats])
+  // 禁令到期前后可行着法不同，不能把两段棋形合计为重复。
+  const restricted=g.ply<horseBanPlies&&g.rules.flags.includes('openingHorse')
+  return JSON.stringify([g.turn,pieces,g.stats,restricted])
 }
 export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
   const rules=validateSetup(input)
   if(fen!==undefined&&rules.veil!=='none')throw Error('揭棋使用完整开局，不能载入明棋局面')
   const base=fen===undefined?start():special(rules)?parseFen(fen):fromFen(fen)
   const stats=():Stats=>({merges:0,score:0,used:[],checks:[]})
-  const g:Variant={...base,rules,stats:{red:stats(),black:stats()},quiet:0,keys:[],pool:[],grave:[],fx:[]}
+  const g:Variant={...base,rules,stats:{red:stats(),black:stats()},ply:0,quiet:0,keys:[],pool:[],grave:[],fx:[]}
   for(const side of ['red','black'] as const){
     const own=g.pieces.filter(p=>p.side===side)
     if(!own.some(p=>p.kind==='general'))throw Error('需要红帅与黑将')
@@ -148,7 +152,7 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
       pieces=joined;stats.merges++;note='合成'+joined.at(-1)!.name
     }else if(op==='walk'){
       if(target&&(target.kind==='general'||target.side===side&&!target.covered))return
-      const screen=path(p,to,board,rules)
+      const screen=path(p,to,board,rules,g.ply)
       if(screen===undefined)return
       note=p.name+' '+from+' → '+to
       if(target&&guarded(target)){
@@ -243,7 +247,7 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     stats.checks=check?[...stats.checks,stamp]:[]
   }
   return {pieces,turn:enemy,rules,pool,grave,fx,previousChecks:g.stats[side].checks,stats:{...g.stats,[side]:stats},note:labels[side]+note,
-    action,capturedId:taken?.id,last:{from,to},checked:check,keys:g.keys,quiet:dead.length?0:g.quiet+1}
+    action,capturedId:taken?.id,last:{from,to},checked:check,keys:g.keys,ply:g.ply+1,quiet:dead.length?0:g.quiet+1}
 }
 export function repeatCheck(g:Variant,a:Play){
   if(g.rules.goal!=='checks')return false
@@ -261,7 +265,7 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
     const from=p.at
     if(!only||only==='walk'){
       for(let to=0;to<90;to++){
-        if(path(p,to,b,g.rules)===undefined)continue
+        if(path(p,to,b,g.rules,g.ply)===undefined)continue
         const a={op:'walk' as const,from,to}
         if(transition(g,a))yield a
       }
@@ -382,7 +386,7 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   if(!special(g.rules)){
     if(a.op!=='walk')return
     const normal=move(g,a.from,a.to)
-    return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],fx:[],grave:[],quiet:normal.trail?.length??0}
+    return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],fx:[],grave:[],ply:g.ply+1,quiet:normal.trail?.length??0}
   }
   if(!replay&&[a.draw,a.taken,a.base,a.burstLosses].some(x=>x!==undefined))return
   if(a.burstLosses!==undefined&&!Array.isArray(a.burstLosses))return

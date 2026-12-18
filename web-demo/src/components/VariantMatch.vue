@@ -1,5 +1,6 @@
 <!-- 创造与揭棋共用的对局页。服务器持有房间实战，沙盘与回放视图始终留在本机。 -->
 <script setup lang="ts">
+import {blockedCannonShot} from '../variantMoves'
 import {loanName} from '../pieces'
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
@@ -261,6 +262,7 @@ function perform(a:Play,automatic=false){
   const before=simulated?shown.value:liveBoard.value
   tick()
   if(simulated&&!trial.value||!simulated&&(liveBoard.value!==before||real.value.end||frozen.value||localWindow.value))return
+  if(a.op==='walk'&&blockedCannonShot(before,a.from,a.to))return say('开局前 5 手不能炮打马，第 6 手起解除')
   if(repeatCheck(before,a))return say('长将请变招，本次将军局面已经出现过')
   if(!simulated&&props.room){
     if(allowed.value){resetUI();void props.act?.({type:'variant',play:a})}
