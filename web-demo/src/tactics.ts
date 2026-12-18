@@ -1,8 +1,8 @@
 // 只读地比较走子前后局面，返回全部命中、默认主项与必播信息。棋规和胜负始终由 game.ts 决定。
-import { finished, type Game, type Piece } from './game.ts'
+import { finished, forbiddenCheck, type Game, type Piece } from './game.ts'
 import { tradesUp } from './pieces.ts'
 import type {captureInfo} from './rules/movement.ts'
-import {tacticalBoard} from './tacticalBoard.ts'
+import {defenses,exposed,tacticalBoard} from './tacticalBoard.ts'
 import type {Variant} from './variant.ts'
 import {opening} from './pieces.ts'
 
@@ -96,33 +96,23 @@ function canWinTarget(g:Game, attacker:Piece, target:Piece,
   })
 }
 
-// 若对手能合法吃掉将军子且不亏回吃代价（白吃或以小换大），不额外报抽子。
-function sacrificesChecker(g:Game, checking:Piece[]) {
-  const {attackers,captureInfo}=tacticalBoard(g)
-  return checking.some(checker=>attackers(g.pieces,checker.at,g.turn).some(defender=>{
-    const info=captureInfo(g.pieces,defender.at,checker.at)
-    return info && (info.replies.length===0 || tradesUp(defender,checker))
-  }))
-}
-
-// 打死車只看这辆車当前的活动范围。检查它能否兑車或落到安全点，不推演其它棋子的应招。
+// 打死車须排除所有一步解围。先看車能否脱身，再试同伴吃攻击子、挪炮架、挡线、补根等。
+// 每步都重查整盘威胁，消掉一路后仍被另一路得車，不算解围。合成后用来源编号找到新子。
 function trapsRook(g:Game, victim:Piece) {
-  const {legalMoves,simulate,attackers,captureInfo}=tacticalBoard(g)
-  return legalMoves(g,victim.at).every(({from,to})=>{
-    if (g.pieces.some(p=>p.at===to && p.kind==='rook')) return false
-    const pos=simulate(g,from,to)!
-    return attackers(pos.pieces,to,pos.turn).some(p=>{
-      const info=captureInfo(pos.pieces,p.at,to)
-      return info && (!info.replies.length || tradesUp(p,victim))
-    })
-  })
+  for (const {from,to,after,won} of defenses(g,victim)) {
+    if (won) return false
+    if (from===victim.at && g.pieces.some(p=>p.at===to && p.side!==victim.side && has(p,'rook'))) return false
+    const rook=after.pieces.find(p=>p.id===victim.id || p.sources?.includes(victim.id))
+    if (rook && !exposed(after,rook)) return false
+  }
+  return true
 }
 
-// 捉双和串打都要求攻击子不会当场被吃。用合法试吃过滤牵制、将帅照面、定身等假攻击。
+// 捉双、串打和闪击都要求攻击子不会当场被吃。用合法试吃过滤牵制、将帅照面、定身等假攻击。
 function canTakeActor(g:Game,actor:Piece) {
   const board=tacticalBoard(g)
   return board.attackers(g.pieces,actor.at,g.turn)
-    .some(p=>board.captureInfo(g.pieces,p.at,actor.at))
+    .some(p=>board.captureInfo(g.pieces,p.at,actor.at) && !forbiddenCheck(g,p.at,actor.at))
 }
 
 // 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
@@ -188,7 +178,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     if (check) {
       const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
       checking=attackers(g.pieces,king.at,before.turn)
-      allowPin=!sacrificesChecker(g,checking)
+      // 只检查此刻的合法反吃。原有的送子将军和闪将中白送抽子者都不报抽子。
+      allowPin=!checking.some(p=>exposed(g,p))
       const horse=checking.length===1 ? checking[0] : undefined
       if (horse && has(horse,'horse') && Math.abs(row(king.at)-row(horse.at))*Math.abs(col(king.at)-col(horse.at))===2) {
         if (cornerSquare(horse.at)) hits.add('hook')
@@ -205,7 +196,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
         if (cue && (!priorActor || pairCue(before,priorActor,x,y)!==cue)) hits.add(cue)
       }
     }
-    // 闪击只计新出现的单向攻击。解将后恢复的旧攻击线和双方能当场互吃的关系均排除。
+    // 闪击只计新出现的单向攻击。解将后恢复的旧攻击线不计。目标或同伴能当场吃掉攻击子，也排除该路。
     const newAttackers=new Set<number>()
     for (const target of targets) {
       const previousLines=attackers(before.pieces,target.at,before.turn)
@@ -216,10 +207,10 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
         if (!info) continue
         const old=before.pieces.find(p=>p.id===a.id)
         if (old && before.pieces.some(p=>p.id===target.id) && captureInfo(before.pieces,old.at,target.at)) continue
-        if (allowPin && canWinTarget(g,a,target,info,checking)) pin=true
+        if (allowPin && !exposed(g,a) && canWinTarget(g,a,target,info,checking)) pin=true
         if (!check && has(target,'rook') && (!info.replies.length || tradesUp(a,target))) rookThreat=true
         if (a.kind!=='general' && !previousLines.some(p=>p.id===a.id) &&
-            !captureInfo(g.pieces,target.at,a.at)) newAttackers.add(a.id)
+            !canTakeActor(g,a)) newAttackers.add(a.id)
       }
       if (pin)
         hits.add(has(target,'rook')?'pinRook':has(target,'horse')?'pinHorse':'pinCannon')

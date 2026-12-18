@@ -1,12 +1,13 @@
 // 战术和亮灯共用同一组试吃、回吃、将军和逃将查询。普通棋局仍走原棋规。
 // 变体查询只看已公开的棋种、原位身份和技能效果，绝不提前抽取暗子。
+import {tradesUp} from './pieces.ts'
 import {legalMoves,type Game,type Piece,type Side} from './game.ts'
 import {attackers,captureInfo,simulate,opposite,type Position} from './rules/movement.ts'
 import {path,boardOf,previewAction,actions,type Variant} from './variant.ts'
 import {isPosition} from './coordinates.ts'
 
 export function tacticalBoard(g:Game){
-  if(!('rules' in g))return {attackers,captureInfo,simulate,legalMoves}
+  if(!('rules' in g))return {attackers,captureInfo,simulate}
   const v=g as Variant
   function attack(pieces:Piece[],to:number,side:Side){
     if(!isPosition(to))return []
@@ -27,6 +28,41 @@ export function tacticalBoard(g:Game){
     const replies=defenders.filter(x=>trial(after,x.at,to))
     return {root:replies.length?'protected' as const:defenders.length?'pinned' as const:'unprotected' as const,defenders,replies}
   }
-  return {attackers:attack,captureInfo:capture,simulate:trial,
-    legalMoves:(pos:Game,at?:number)=>[...actions(pos as Variant,'walk',at)]}
+  return {attackers:attack,captureInfo:capture,simulate:trial}
+}
+
+// 落点和威胁灯都按合法吃法判断。能回吃只说明有根，拿马换兵仍然亏子。
+export function exposed(g: Game, target: Piece) {
+  if (target.kind === 'general') return false
+  const { at, side } = target
+  const {attackers,captureInfo}=tacticalBoard(g)
+  return attackers(g.pieces, at, opposite(side)).some(piece => {
+    const info = captureInfo(g.pieces, piece.at, at)
+    return !!info && (!info.replies.length || tradesUp(piece, target))
+  })
+}
+
+// 只试守方眼前的一手。用公开盘面预演技能和合成，不揭面、不消耗次数或写入实战历史。
+export function* defenses(g:Game, first:Piece) {
+  const order=[first,...g.pieces.filter(p=>p.id!==first.id)]
+  if ('rules' in g) {
+    const view={...g} as Variant
+    for (const p of order) {
+      for (const a of actions(view,undefined,p.at)) {
+        const after=previewAction(view,a)
+        if (!after) continue
+        const goal=view.rules.goal
+        const won=goal!=='normal' && after.stats[g.turn].score>=(goal==='three'?3:1)
+        yield {from:a.from,to:a.to,after,won}
+      }
+    }
+    return
+  }
+  for (const p of order) {
+    if (p.side!==g.turn) continue
+    for (const step of legalMoves(g,p.at)) {
+      const after=simulate(g,step.from,step.to)!
+      yield {...step,after,won:false}
+    }
+  }
 }
