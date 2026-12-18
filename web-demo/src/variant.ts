@@ -42,7 +42,7 @@ export function validateSetup(s:Setup):Setup{
   return {flags:[...s.flags],veil:s.veil,goal:s.goal,pairs:s.pairs.map(({from,to})=>({from,to}))}
 }
 export type Op='walk'|'merge'|'open'|Skill
-export type Play=Step & {op:Op;draw?:number}
+export type Play=Step & {op:Op;draw?:number;taken?:number;base?:number}
 type Stats={merges:number;used:Skill[];score:number}
 export interface Variant extends Game{
   rules:Setup
@@ -68,7 +68,7 @@ function join(g:Variant,a:Piece,b:Piece,pre:boolean){
   const product:Piece={...b,id:200+(a.side==='black'?10:0)+g.stats[a.side].merges,extra:a.kind,name:combos[key],sources:[a.id,b.id]}
   return [...g.pieces.filter(p=>p!==a&&p!==b),product]
 }
-const boardOf=(pieces:Piece[])=>{
+export const boardOf=(pieces:Piece[])=>{
   const board=Array<Piece|undefined>(90)
   for(const p of pieces)board[p.at]=p
   return board
@@ -83,8 +83,9 @@ function reach(p:Piece,k:PieceKind,to:number,b:ReturnType<typeof boardOf>,rules:
   return reaches(b,p.kind===k?p:{...p,kind:k},to)
 }
 // 返回炮座或 -1（普通走法）。同一格有多条路径时优先普通走法。
-function path(p:Piece,to:number,b:ReturnType<typeof boardOf>,s:Setup,horse=false){
-  if(p.at===to||p.covered||p.frozen||p.muted&&b[to])return
+export function path(p:Piece,to:number,b:ReturnType<typeof boardOf>,s:Setup,horse=false){
+  if(p.at===to||p.frozen||p.muted&&b[to])return
+  if(p.covered)return reaches(b,p,to)?-1:undefined
   if(horse)return reach(p,'horse',to,b,s)?-1:undefined
   for(const kind of [p.kind,p.extra]){
     if(!kind||!reach(p,kind,to,b,s))continue
@@ -130,7 +131,7 @@ export function begin(input:Setup,fen?:string):Variant{
   }
   if(rules.veil!=='none'){
     g.pool=opening().filter(p=>p.kind!=='general')
-    g.pieces=g.pieces.map((p):Piece=>p.kind==='general'?p:{id:100+p.at,side:p.side,at:p.at,kind:'pawn',name:'暗',covered:true})
+    g.pieces=g.pieces.map((p):Piece=>p.kind==='general'?p:{...p,id:100+p.at,covered:true})
   }
   if(checked(g.pieces,opposite(g.turn),rules))throw Error('将帅不能照面，非行棋方不能正被将军')
   g.checked=checked(g.pieces,g.turn,rules)
@@ -142,13 +143,18 @@ export function begin(input:Setup,fen?:string):Variant{
 export function previewAction(g:Variant,a:Play){
   if(a.op!=='open')return transition(g,a)
 }
-function transition(g:Variant,a:Play,pick?:number){
+// 暗子在原位按公开的占位棋种防守、进攻。试走仅看占位，不给 AI 或提示系统抽签。
+// 真正落子时先选安全的落子身份，再为被吃掉的暗子和炮座无放回抽取身份。
+type Resolution='live'|'replay'
+function transition(g:Variant,a:Play,mode?:Resolution){
   if(g.end||!a||!isPosition(a.from)||!isPosition(a.to))return
   const {op,from,to}=a, side=g.turn, enemy=opposite(side)
   const board=boardOf(g.pieces),p=board[from],target=board[to]
   if(!p)return
   const rules=g.rules
-  let pool=g.pool,pieces:Piece[],note:string,score=0,captured=false,draw:number|undefined
+  let pool=g.pool,pieces:Piece[],note:string,score=0,captured=false
+  const action:Play={op,from,to}
+  let taken:Piece|undefined,base:Piece|undefined
   const stats={...g.stats[side]}
   if(op==='borrow'||op==='freeze'||op==='mute'){
     if(!rules.flags.includes(op)||stats.used.includes(op))return
@@ -156,45 +162,69 @@ function transition(g:Variant,a:Play,pick?:number){
   }
   if(op==='open'){
     if(from!==to||!p.covered||rules.veil==='none'||rules.veil==='camp'&&p.side!==side||g.checked)return
-    // 不存暗子映射。沙盘自行抽取，与正式棋局互不影响。纯揭棋不能随机翻出自送将。
-    const rest=g.pieces.filter(x=>x!==p)
-    const candidates=pool.filter(x=>rules.veil==='camp'?x.side===side:
-      x.side===side||!checked([...rest,{...x,at:to}],side,rules))
-    const chosen=a.draw!==undefined?candidates.find(x=>x.id===a.draw):candidates[Math.floor((pick??0)*candidates.length)]
-    if(!chosen)return
-    draw=chosen.id
-    pool=pool.filter(x=>x!==chosen)
-    pieces=[...rest,{...chosen,at:to}]
-    note='揭出'+labels[chosen.side]+chosen.name
+    pieces=g.pieces
+    note='揭子'
   }else if(op==='freeze'||op==='mute'){
     if(from!==to||p.side!==enemy||p.covered||p.kind==='general'||p.muted||p.frozen)return
     pieces=g.pieces.map(x=>x===p?{...p,[op==='freeze'?'frozen':'muted']:3}:x)
     note=names[op]+' · '+p.name
   }else{
-    if(p.side!==side||p.covered||p.frozen)return
+    if(p.side!==side||p.frozen)return
     if(op==='merge'){
       const joined=target&&join(g,p,target,false)
       if(!joined)return
       pieces=joined; stats.merges++;note='合成'+joined.at(-1)!.name
     }else if(op==='walk'||op==='borrow'){
-      if(target&&(target.side===side||target.kind==='general'||target.covered))return
-      if(op==='borrow'&&(p.kind==='general'||p.kind==='horse'||p.extra==='horse'||p.muted))return
+      if(target&&(target.kind==='general'||target.side===side&&!target.covered))return
+      if(op==='borrow'&&(p.covered||p.kind==='general'||p.kind==='horse'||p.extra==='horse'||p.muted))return
       const screen=path(p,to,board,rules,op==='borrow')
       if(screen===undefined)return
+      taken=target
+      base=board[screen]
       pieces=g.pieces.filter(x=>x!==target&&x.at!==screen).map(x=>x===p?{...p,at:to}:x)
-      captured=!!target
-      score=Number(captured)+Number(screen>=0&&board[screen]?.side===enemy&&!board[screen]?.covered)
-      note=(op==='borrow'?'借马 · ':'')+p.name+' '+from+' → '+to+(target?' 吃'+target.name:'')+(screen>=0?' · 连吃炮座':'')
+      captured=!!taken
+      note=(op==='borrow'?'借马 · ':'')+p.name+' '+from+' → '+to
     }else return
   }
-  // 解除限制后也不能送将。受限子合成会绕过倒计时，因此两种限制都禁止参与合成。
   pieces=pieces.map(x=>x.side===side&&(x.frozen||x.muted)?
     {...x,frozen:x.frozen&&x.frozen>1?x.frozen-1:undefined,muted:x.muted&&x.muted>1?x.muted-1:undefined}:x)
+  // 先按走子方自己的棋子占住落点验将，排除移开挡子后仍被将等非法手。
   if(checked(pieces,side,rules))return
+  function pick(slot:Piece,field:'draw'|'taken'|'base',canUse?:(q:Piece)=>boolean){
+    const options=pool.filter(q=>(rules.veil==='mixed'||slot.side===q.side)&&(!canUse||canUse(q)))
+    const chosen=mode==='replay'?options.find(q=>q.id===a[field]):options[Math.floor(Math.random()*options.length)]
+    if(!chosen)return
+    action[field]=chosen.id
+    pool=pool.filter(q=>q.id!==chosen.id)
+    return chosen
+  }
+  if(p.covered){
+    const safe=(q:Piece)=>q.side===side||!checked(pieces.map(x=>x.at===to?{...q,at:to}:x),side,rules)
+    if(mode){
+      const face=pick(p,'draw',safe)
+      if(!face)return
+      pieces=pieces.map(x=>x.at===to?{...face,at:to,veilId:p.id}:x)
+      note=(op==='open'?'':note+' · ')+'揭出'+labels[face.side]+face.name
+    }else if(!pool.some(q=>(rules.veil==='mixed'||q.side===p.side)&&safe(q)))return
+  }
+  if(taken?.covered&&mode){
+    taken=pick(taken,'taken')
+    if(!taken)return
+  }
+  if(base?.covered&&mode){
+    base=pick(base,'base')
+    if(!base)return
+  }
+  if(mode==='replay'&&(a.draw!==action.draw||a.taken!==action.taken||a.base!==action.base))return
+  for(const q of [taken,base]){
+    if(!q)continue
+    if(q.side===enemy)score++
+    note+=(q===base?' · 炮座':' · ')+(q.side===side?'误伤':'吃')+q.name
+  }
   stats.score+=score
   const check=checked(pieces,enemy,rules)
   return {pieces,turn:enemy,rules,pool,stats:{...g.stats,[side]:stats},note:labels[side]+note,
-    action:{op,from,to,draw},last:{from,to},checked:check,keys:g.keys,quiet:captured?0:g.quiet+1} as Variant
+    action,capturedId:taken?.id,last:{from,to},checked:check,keys:g.keys,quiet:captured?0:g.quiet+1} as Variant
 }
 
 export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
@@ -205,7 +235,8 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
     if(p.covered){
       const a:Play={op:'open',from,to:from}
       if((!only||only==='open')&&transition(g,a))yield a
-    }else if(p.side!==g.turn){
+    }
+    if(p.side!==g.turn){
       for(const op of ['freeze','mute'] as const){
         const a={op,from,to:from}
         if((!only||only===op)&&transition(g,a))yield a
@@ -230,8 +261,8 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
     const normal=move(g,a.from,a.to)
     return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],quiet:normal.trail?.length??0}
   }
-  if(!replay&&a.draw!==undefined||replay&&a.op==='open'&&a.draw===undefined)return
-  const n=transition(g,a,Math.random())
+  if(!replay&&[a.draw,a.taken,a.base].some(x=>x!==undefined))return
+  const n=transition(g,a,replay?'replay':'live')
   if(!n)return
   const goal=g.rules.goal
   if(goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)){
@@ -257,44 +288,4 @@ export function variantReplay(s:Setup,fen:string|undefined,list:Play[]){
 }
 export function plays(history:Game[]){
   return history.slice(1).map(g=>(g as Variant).action!)
-}
-
-// 使用变体的普通吃法检查当前的威胁。未发动的技能和未翻开的身份不参与推测。
-// 假想吃子和回吃都经过相同的将帅安全及限制检查，防止把被定身的棋子当作保护。
-function exposed(g:Variant,p:Piece,light:boolean){
-  if(p.covered||p.kind==='general')return false
-  const turn=opposite(p.side)
-  const enemy={...g,turn}
-  for(const attacker of g.pieces){
-    if(attacker.side!==turn||attacker.covered)continue
-    const hit=transition(enemy,{op:'walk',from:attacker.at,to:p.at})
-    if(!hit)continue
-    const rank=(q:Piece)=>q.extra||q.kind==='rook'?3:q.kind==='horse'||q.kind==='cannon'?2:1
-    if(light&&(rank(p)===3||rank(attacker)<rank(p)))return true
-    if(!hit.pieces.some(q=>q.side===p.side&&transition(hit,{op:'walk',from:q.at,to:p.at})))return true
-  }
-  return false
-}
-export function variantLights(g:Variant,mine:Side){
-  const lights=new Map<number,'danger'|'opportunity'>()
-  if(g.end)return lights
-  const board=boardOf(g.pieces)
-  const king=g.pieces.find(p=>p.kind==='general'&&p.side===g.turn)!
-  for(const p of g.pieces){
-    if(g.checked&&(p.at!==g.last?.to||p.side===g.turn||path(p,king.at,board,g.rules)===undefined))continue
-    if(exposed(g,p,true))lights.set(p.at,p.side===mine?'danger':'opportunity')
-  }
-  return lights
-}
-export function variantHints(g:Variant,op:Op,from:number){
-  const map=new Map<number,'safe'|'risky'>()
-  for(const a of actions(g,op,from)){
-    const n=previewAction(g,a)
-    if(!n)continue
-    const goal=g.rules.goal
-    const won=goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)
-    const target=n.pieces.find(p=>p.at===a.to)!
-    map.set(a.to,!won&&exposed(n,target,false)?'risky':'safe')
-  }
-  return map
 }

@@ -11,7 +11,7 @@ import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ customLights?:ReadonlyMap<number,'danger'|'opportunity'>; perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
+const props = defineProps<{ perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
 const emit = defineEmits<{ choose: [at: number] }>()
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
@@ -26,7 +26,7 @@ function choosePoint(event: MouseEvent, at: number) {
 
 // 显示位置与实战编号做同一个 180 度变换，显示、点击和支招共用映射。
 const screen = (at: number) => orient(at,props.flipped)
-const lights = computed(() => props.customLights ?? (props.showLights === false ? new Map() : threats(props.game,props.perspective??(props.flipped ? 'black' : 'red'))))
+const lights = computed(() => (props.showLights === false ? new Map() : threats(props.game,props.perspective??(props.flipped ? 'black' : 'red'))))
 const route = computed(() => {
   if (!props.advice) return
   const a = coordinates(screen(props.advice.from)), b = coordinates(screen(props.advice.to))
@@ -49,7 +49,7 @@ function describe(at: number, piece?: Piece) {
   const trace = props.game.last?.from === at && props.game.last.to!==at ? '，上一步起点' :
     props.game.last?.to === at ? '，上一步落点' : ''
   const light = lights.value.get(at)
-  return point + trace + (piece?.covered ? '暗子' : piece ? labels[piece.side] + piece.name : '空位') +
+  return point + trace + (piece?.covered ? labels[piece.side]+'暗子，按'+piece.name+'走' : piece ? labels[piece.side] + piece.name : '空位') +
     (piece?.frozen?'，定身剩余'+piece.frozen:piece?.muted?'，禁吃剩余'+piece.muted:'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
     (props.targets?.get(at) === 'risky' ? '，可走，被吃后无法回吃' :
@@ -73,7 +73,7 @@ function describe(at: number, piece?: Piece) {
         <circle :cx="route.x2" :cy="route.y2" r=".45" fill="#ffce5540" stroke="#fff29b" stroke-width=".08"/>
       </svg>
       <!-- 按身份跟踪组件。调整数组顺序或吃掉别的棋子时，同一枚棋子仍使用原节点。 -->
-      <ChessPiece v-for="piece in game.pieces" :key="piece.id" :piece="piece" :atlas="atlas"
+      <ChessPiece v-for="piece in game.pieces" :key="piece.veilId ?? piece.id" :piece="piece" :atlas="atlas"
         :flipped="flipped" :light="lights.get(piece.at)"
         :destination="advice?.from === piece.at ? screen(advice.to) : undefined"
         :selected="selected === piece.at" :recent="showRecent !== false && game.last?.to === piece.at" />

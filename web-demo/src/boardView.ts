@@ -2,18 +2,21 @@
 import { finished, legalMoves, move, type Game, type Side } from './game.ts'
 import { tradesUp, type Piece } from './pieces.ts'
 import { POINT_COUNT } from './coordinates.ts'
-import { attackers, opposite, captureInfo } from './rules/movement.ts'
+import {opposite} from './rules/movement.ts'
+import {tacticalBoard} from './tacticalBoard.ts'
+import {actions,previewAction,type Op,type Variant} from './variant.ts'
 
 export const orient = (at: number, flipped = false) => flipped ? POINT_COUNT - 1 - at : at
 export const canSuggest = (g: Game, mine: Side) => !finished(g) && g.turn === mine
 
 // 威胁灯关注现局。逐一检验真实吃法，若传入灯光目标，还要考虑双方子力等级。
 function exposed(g: Game, at: number, side: Side, lightTarget?: Piece) {
+  const {attackers,captureInfo}=tacticalBoard(g)
   return attackers(g.pieces, at, opposite(side)).some(piece => {
     const info = captureInfo(g.pieces, piece.at, at)
     if (!info) return false
     if (!info.replies.length) return true
-    return lightTarget && (lightTarget.kind === 'rook' || tradesUp(piece,lightTarget))
+    return lightTarget && (lightTarget.kind === 'rook' || lightTarget.extra==='rook' || tradesUp(piece,lightTarget))
   })
 }
 
@@ -39,7 +42,7 @@ export function threats(g: Game, mine: Side) {
   if (g.checked) {
     const king = g.pieces.find(p=>p.side===g.turn && p.kind==='general')
     if (!king || !g.last) return lights
-    targets = attackers(g.pieces,king.at,opposite(g.turn)).filter(p=>p.at===g.last!.to)
+    targets = tacticalBoard(g).attackers(g.pieces,king.at,opposite(g.turn)).filter(p=>p.at===g.last!.to)
   }
   for (const p of targets) {
     if (p.kind !== 'general' && exposed(g,p.at,p.side,p)) {
@@ -47,4 +50,17 @@ export function threats(g: Game, mine: Side) {
     }
   }
   return lights
+}
+
+export function variantHints(g:Variant,op:Op,from:number){
+  const map=new Map<number,'safe'|'risky'>()
+  for(const a of actions(g,op,from)){
+    const n=previewAction(g,a)
+    if(!n)continue
+    const goal=g.rules.goal
+    const won=goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)
+    const target=n.pieces.find(p=>p.at===a.to)!
+    map.set(a.to,!won&&target.kind!=='general'&&exposed(n,target.at,target.side)?'risky':'safe')
+  }
+  return map
 }

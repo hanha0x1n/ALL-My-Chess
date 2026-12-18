@@ -4,8 +4,8 @@ const values={general:0,rook:90,cannon:46,horse:44,elephant:23,advisor:21,pawn:1
 function material(g:Variant){
   let total=0
   for(const p of g.pieces){
-    if(p.covered)continue
-    const cost=values[p.kind]+(p.extra?values[p.extra]:0)
+    // 暗子按原位能力估值，避免把吃掉己方暗子当成无损走法。混排时降低估值权重。
+    const cost=(values[p.kind]+(p.extra?values[p.extra]:0))*(p.covered&&g.rules.veil==='mixed'?.4:1)
     const pos=4-Math.abs(p.at%9-4)
     total+=(p.side===g.turn?1:-1)*(cost*(p.frozen?.5:p.muted?.72:1)+pos*.6)
   }

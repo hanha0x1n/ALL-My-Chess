@@ -2,13 +2,16 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
-import {begin,variantHints,variantLights,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
+import MateScene from './MateScene.vue'
+import {words,type Feedback} from '../tactics'
+import {variantHints} from '../boardView'
+import {begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
 import {clocks,newClock,completeTurn,formatTime,presets,pause,resume,takeBack,mustReturn,type Settings,type Clock} from '../localMatch'
 import {phrases,requests,type Action,type RoomView} from '../roomProtocol'
 import {playPiece} from '../pieceSound'
-import {speak,stopVoice,setMusic} from '../matchAudio'
+import {announceStep,stopVoice,setMusic} from '../matchAudio'
 import {levels} from '../positionCode'
 import {searchVariant} from '../variantTask'
 import {waitForMove} from '../pace'
@@ -37,7 +40,6 @@ const allowed=computed(()=>!!trial.value||(!real.value.end&&!frozen.value&&curso
   (!props.room||props.connected&&!props.busy&&props.room.phase==='playing'&&real.value.turn===mine.value)))
 const skillList=groups[1].items.filter(([k])=>l.setup.flags.includes(k))
 const canMerge=l.setup.flags.some(k=>k==='rh'||k==='rc'||k==='hc')
-const lights=computed(()=>props.prefs.lights?variantLights(shown.value,mine.value):undefined)
 const targets=computed(()=>props.prefs.legal&&selected.value!==null?
   variantHints(shown.value,op.value,selected.value):undefined)
 let adviceRequest:AbortController|undefined
@@ -53,7 +55,7 @@ const help=computed(()=>{
   if(op.value!=='walk')return '选择要限制的敌方棋子 · 持续三个敌方回合'
   if(!trial.value&&bot.value)return '变体人机 · '+levels[l.level!]+' · 思考中…'
   if(shown.value.checked)return '将军，请先应将'
-  return shown.value.note??(shown.value.pool.length?'点暗子揭开，或移动已揭棋子':'点选己方棋子开始')
+  return shown.value.note??(shown.value.pool.length?'点暗子按原位走，落子后揭开':'点选己方棋子开始')
 })
 let noteTimer:number
 function say(s:string){clearTimeout(noteTimer);notice.value=s;noteTimer=window.setTimeout(()=>notice.value='',2600)}
@@ -77,26 +79,42 @@ function back(force=false){
 function conclude(end:'step-time'|'game-time'|'resign'|'agreement'){
   const g=real.value
   if(g.end||props.room)return
+  pause(clock.value,Date.now());silence()
   const loser=end==='resign'&&l.level!==undefined?mine.value:g.turn
   history.value=[...history.value.slice(0,-1),{...g,end,winner:end==='agreement'?undefined:opposite(loser)}]
   trial.value=undefined;menu.value=false;resetUI();save()
 }
 function tick(){
+  if(real.value.end)return
   now.value=Date.now()
-  if(real.value.end||frozen.value)return
+  if(frozen.value)return
   const t=time.value
   if(!props.room&&t.expired)return conclude(t.expired)
   if(trial.value&&mustReturn(real.value.turn,mine.value,t.remaining)){
     trial.value=undefined;resetUI();say('实战剩余不足 10 秒，已退出沙盘')
   }
 }
-function sound(g:Variant,before?:Variant){
+// 保留沙盘入口之前的一手。再将比较同一方上次落子，不能随实战的远端更新而改变。
+let prior:Variant|undefined
+const feedback=shallowRef<Feedback>()
+const scene=shallowRef<Feedback>()
+let cueTimer:number
+function silence(){
+  clearTimeout(cueTimer)
+  feedback.value=undefined
+  scene.value=undefined
+  stopVoice()
+}
+function sound(line:Variant[],at:number,simulated=false){
+  silence()
   if(props.prefs.sound)playPiece('place')
-  if(g.end==='checkmate')speak('mate')
-  else if(g.checked)speak('check')
-  else if(g.action?.op==='walk'||g.action?.op==='borrow'){
-    const target=before?.pieces.find(p=>p.at===g.action!.to)
-    if(target)speak(target.kind==='rook'?'rook':'take')
+  const result=announceStep(line,at,props.prefs.voice,simulated?prior:undefined)
+  if(!result?.main)return
+  if(!simulated&&cursor.value===undefined&&line[at]?.end==='checkmate'){
+    scene.value=result
+  }else{
+    feedback.value=result
+    cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)
   }
 }
 watch(()=>props.room,(r,old)=>{
@@ -104,7 +122,8 @@ watch(()=>props.room,(r,old)=>{
   const frames=variantReplay(l.setup,l.fen,r.plays??[])
   if(r.game.end)Object.assign(frames.at(-1)!,{end:r.game.end,winner:r.game.winner})
   if(r.phase==='ended'||r.phase==='paused')trial.value=undefined
-  if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames.at(-1)!,frames.at(-2))
+  if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames,frames.length-1)
+  else if(!trial.value&&frames.length<history.value.length)silence()
   history.value=frames
   if(!trial.value)resetUI()
   if(r.phase==='ended')menu.value=false
@@ -124,11 +143,15 @@ function perform(a:Play,automatic=false){
   if(simulated)trial.value=[...trial.value!,next]
   else{
     history.value=[...history.value,next]
-    completeTurn(clock.value,Date.now())
-    if(next.end){trial.value=undefined;menu.value=false}
+    completeTurn(clock.value,now.value)
+    if(next.end){pause(clock.value,now.value);trial.value=undefined;menu.value=false}
     save()
   }
-  if(!automatic||!trial.value){resetUI();sound(next,before)}
+  if(!automatic||!trial.value){
+    resetUI()
+    const line=simulated?trial.value!:history.value
+    sound(line,line.length-1,simulated)
+  }
 }
 function setOp(k:Op){
   const value=op.value===k?'walk':k
@@ -139,9 +162,17 @@ function select(at:number){
   clearAdvice();notice.value=''
   const p=shown.value.pieces.find(x=>x.at===at)
   if(op.value==='freeze'||op.value==='mute')return perform({op:op.value,from:at,to:at})
-  if(op.value==='walk'&&p?.covered)return perform({op:'open',from:at,to:at})
+  // 点本方暗子选中，第二次点原位可原地揭开。已有选择时，暗子优先作为吃子目标。
+  if(op.value==='walk'&&p?.covered){
+    if(selected.value===at || (selected.value===null&&p.side!==shown.value.turn&&l.setup.veil==='mixed'))
+      return perform({op:'open',from:at,to:at})
+    if(selected.value!==null){
+      const step={op:'walk' as const,from:selected.value,to:at}
+      if(p.side!==shown.value.turn||previewAction(shown.value,step))return perform(step)
+    }
+  }
   if(selected.value===at){selected.value=null;return}
-  if(p?.side===shown.value.turn&&!p.covered&&(selected.value===null||op.value!=='merge')){
+  if(p?.side===shown.value.turn&&(!p.covered||op.value==='walk')&&(selected.value===null||op.value!=='merge')){
     if(p.frozen)return say('此子被定身')
     if(props.prefs.sound)playPiece('lift')
     selected.value=at;return
@@ -150,16 +181,17 @@ function select(at:number){
   perform({op:op.value,from:selected.value,to:at})
 }
 function simulate(){
-  resetUI()
+  silence();resetUI()
   if(trial.value){trial.value=undefined;return}
   if(shown.value.end||cursor.value===undefined&&(!presets[l.preset]!.sandbox||mustReturn(real.value.turn,mine.value,time.value.remaining)))return say('当前无法推演')
+  prior=history.value[(cursor.value??history.value.length-1)-1]
   trial.value=[shown.value]
 }
 const undoable=computed(()=>trial.value?trial.value.length>1:!real.value.end&&history.value.length>1&&
   (l.level===undefined&&!props.room||history.value.slice(0,-1).some(g=>g.turn===mine.value)))
 function undo(){
   if(!undoable.value)return
-  resetUI()
+  silence();resetUI()
   if(trial.value)trial.value=trial.value.slice(0,-1)
   else if(props.room){void props.act?.({type:'ask',kind:'undo'});return}
   else{
@@ -175,7 +207,7 @@ function swap(){
   resetUI();mine.value=opposite(mine.value);clock.value.startBlack=mine.value==='black';save()
 }
 function restart(){
-  resetUI();menu.value=false
+  silence();resetUI();menu.value=false
   if(trial.value){trial.value=[trial.value[0]!];return}
   if(props.room)return
   cursor.value=undefined
@@ -206,8 +238,8 @@ async function suggest(){
 function replayStep(delta:number){
   if(cursor.value===undefined)return
   cursor.value+=delta
-  if(delta>0)sound(shown.value,history.value[cursor.value-1])
-  else {stopVoice();if(props.prefs.sound)playPiece('undo')}
+  if(delta>0)sound(history.value,cursor.value)
+  else {silence();if(props.prefs.sound)playPiece('undo')}
 }
 function leave(){
   if(props.room)void props.act?.({type:'leave'}).then(ok=>{if(ok)emit('back')})
@@ -228,6 +260,7 @@ watch(()=>!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?
 function deviceBack(e:Event){
   if(e instanceof KeyboardEvent&&e.key!=='Escape')return
   e.preventDefault()
+  if(scene.value){scene.value=undefined;return}
   if(trial.value)simulate()
   else if(cursor.value!==undefined)cursor.value=undefined
   else menu.value=!menu.value
@@ -235,15 +268,17 @@ function deviceBack(e:Event){
 const timer=setInterval(tick,200)
 watch(()=>props.prefs.music&&!real.value.end&&!frozen.value&&visible.value,v=>setMusic(v),{immediate:true})
 onMounted(()=>{tick();save();window.addEventListener('chess-back',deviceBack);window.addEventListener('keydown',deviceBack);document.addEventListener('visibilitychange',visibility)})
-onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);stopVoice();setMusic(false);window.removeEventListener('chess-back',deviceBack);window.removeEventListener('keydown',deviceBack);document.removeEventListener('visibilitychange',visibility)})
+onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);silence();setMusic(false);window.removeEventListener('chess-back',deviceBack);window.removeEventListener('keydown',deviceBack);document.removeEventListener('visibilitychange',visibility)})
 </script>
 <template>
   <div class="variant" :class="{simulation:trial}">
     <div class="boardbox">
       <ChessBoard :game="shown" :selected="selected" :targets="targets" :flipped="mine==='black'" :playing="!allowed"
-        :show-lights="false" :custom-lights="lights" :show-recent="prefs.recent" :advice="advice" @choose="select">
+        :show-lights="prefs.lights" :perspective="mine" :show-recent="prefs.recent" :advice="advice" @choose="select">
         <span v-if="trial" class="trial-seal">沙盘</span>
       </ChessBoard>
+      <MateScene v-if="scene" :matches="scene.mates" @done="scene=undefined"/>
+      <div v-else-if="feedback?.main&&!notice" class="call" role="status">{{words[feedback.main]}}</div>
       <span v-if="notice" class="toast">{{notice}}</span>
     </div>
     <section class="desk">
@@ -290,10 +325,10 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);stop
         </div>
         <div v-else-if="cursor!==undefined" class="buttons">
           <button :disabled="!cursor" @click="replayStep(-1)">上一步</button><button :disabled="cursor===history.length-1" @click="replayStep(1)">下一步</button>
-          <button :disabled="!!shown.end" @click="simulate">沙盘</button><button @click="cursor=undefined">退出回放</button>
+          <button :disabled="!!shown.end" @click="simulate">沙盘</button><button @click="silence();cursor=undefined">退出回放</button>
         </div>
         <div v-else-if="real.end" class="buttons">
-          <button @click="cursor=0">本局回放</button>
+          <button @click="silence();cursor=0">本局回放</button>
           <button v-if="room" @click="act?.({type:'rematch'})">{{room.ready.includes(room.side)?'取消准备':'换边再来'}}</button>
           <button v-else @click="restart">再来一局</button><button @click="leave">{{room?'离开房间':'返回首页'}}</button>
         </div>

@@ -378,6 +378,7 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
     botName.value=answer.source
     live.value.history.push(next)
     completeTurn(clock.value,now.value)
+    if(next.end)pause(clock.value,now.value)
     save()
     if(next.end){trial.value=undefined;show()}
     if(!trial.value){
@@ -534,6 +535,7 @@ function handlePoint(at: number) {
   announce(session.value.history,steps.value,!!trial.value)
   if (trial.value) return
   completeTurn(clock.value,now.value)
+  if(game.value.end)pause(clock.value,now.value)
   save()
   if (game.value.end === 'checkmate') playing.value = true
   else if (game.value.end) nextTick(finish)

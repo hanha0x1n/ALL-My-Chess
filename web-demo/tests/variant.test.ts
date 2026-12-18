@@ -1,7 +1,8 @@
 // 玩法快照回归。所有外部输入和选项都走与房间服务器相同的入口。
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {variantLights,variantHints,begin,blank,actions,advance,checked,plays,variantReplay,groups,type Flag,type Op,type Variant,type Setup} from '../src/variant.ts'
+import {threats as variantLights,variantHints} from '../src/boardView.ts'
+import {begin,blank,actions,advance,checked,plays,variantReplay,groups,type Flag,type Op,type Variant,type Setup} from '../src/variant.ts'
 import {chooseVariant} from '../src/variantAI.ts'
 import {drawWarning} from '../src/rules/adjudication.ts'
 import {quietLine} from './positions.ts'

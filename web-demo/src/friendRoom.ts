@@ -2,7 +2,7 @@
 // 客户端只提交操作，绝不预先把试走写进正式棋谱。
 import { onUnmounted, ref, shallowRef } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import type { Action, RoomView, Ticket } from './roomProtocol'
+import { variantVersion, type Action, type RoomView, type Ticket } from './roomProtocol'
 export const native = Capacitor.isNativePlatform()
 const key='xiangqi.friend.v5'
 interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; version?:number; error?:string }
@@ -101,8 +101,8 @@ export function useFriendRoom(){
     error.value=''
     try {
       // 旧服务会忽略玩法字段，创建前先确认支持，防止误开成普通棋局。
-      if(config && (await request('status')).version!==9)throw Error('当前服务不支持特殊玩法，请切换到 v9.9 房间服务')
-      const data=await request(type,{code,password,...config,variantVersion:9})
+      if(config && (await request('status')).version!==variantVersion)throw Error('当前服务不支持特殊玩法，请切换到 v9.9.1 房间服务')
+      const data=await request(type,{code,password,...config,variantVersion})
       if (!data.ticket || !data.view) throw Error('未收到席位，请检查服务地址')
       storage.setItem(key+'.server',base())
       storage.setItem(key,JSON.stringify(data.ticket))

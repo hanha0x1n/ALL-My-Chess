@@ -4,6 +4,8 @@ import type { Game, Side } from './game.ts'
 import type { Clock } from './localMatch.ts'
 import type { Step } from './rules/movement.ts'
 
+// 旧揭棋记录只有原地翻子，不能静默加入支持走后揭子的新房间。
+export const variantVersion=991
 export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] as const
 export type Proposal = 'undo' | 'draw' | 'pause'
 export const requests = { undo:'悔棋', draw:'和棋', pause:'暂停' }

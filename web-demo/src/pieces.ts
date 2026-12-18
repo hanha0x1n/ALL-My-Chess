@@ -10,6 +10,7 @@ export interface Piece {
   extra?: PieceKind
   sources?: [number,number]
   covered?: boolean
+  veilId?: number        // 揭开后保留原暗子编号，让棋盘能把暗面移到终点再换字。
   frozen?: number
   muted?: number
   readonly id: number    // 同一局内不变，哪怕两个炮长得一样，也能分别跟踪。
@@ -53,5 +54,5 @@ export function opening(): Piece[] {
 // 只比较交换是否以小换大，不能代替将帅安全或判断有无合法回吃。
 const tier = { general:4, rook:3, horse:2, cannon:2, advisor:1, elephant:1, pawn:1 }
 export function tradesUp(attacker:Piece, target:Piece) {
-  return tier[attacker.kind] < tier[target.kind]
+  return (attacker.extra?3:tier[attacker.kind]) < (target.extra?3:tier[target.kind])
 }

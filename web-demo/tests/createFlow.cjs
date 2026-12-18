@@ -84,7 +84,7 @@ async function run(){
       await click('选择对手');await click('好友联机');await click('进入房间大厅')
       await p.locator('input[type=password]').fill('0309')
       if(!hidden){
-        await p.route('**/api/room/status',route=>route.fulfill({json:{service:'xiangqi',version:5}}))
+        await p.route('**/api/room/status',route=>route.fulfill({json:{service:'xiangqi',version:9}}))
         await click('开一桌')
         await p.getByText(/当前服务不支持特殊玩法/).waitFor()
         await p.unroute('**/api/room/status')
@@ -100,7 +100,7 @@ async function run(){
       await turn(0);await turn(0,a)
       assert.equal(await btn('翻转').count(),0);assert.equal(await btn('支招').count(),0)
       const first=hidden?a:p,other=hidden?p:a
-      if(hidden)await tap(64,a)
+      if(hidden){await tap(64,a);await tap(67,a)}
       else{await click('定身');await tap(81)}
       await turn(1,other);await turn(1,first)
       const board=q=>q.locator('.point').evaluateAll(items=>items.map(e=>e.dataset.at+' '+e.getAttribute('aria-label').split('列')[1].replace(/，(己方受威胁|对方可吃)/,'，被攻')).sort())

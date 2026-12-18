@@ -1,11 +1,23 @@
 <!-- 根据传入的一枚棋子显示位置、阵营和字图，并处理选中、上一步的光效。
-     只读取局面数据，不决定谁能走，也不保存上一帧的位置。 -->
+     只管显示。暗子保留原位字样直到落地，走法与实际身份仍由规则层决定。 -->
 <script setup lang="ts">
+import { shallowRef, watch } from 'vue'
 import { orient } from '../boardView'
 import { coordinates } from '../coordinates'
 import type { Piece } from '../pieces'
 
-defineProps<{ atlas: string; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
+const props=defineProps<{ atlas: string; piece: Piece; selected: boolean; recent: boolean; light?: string; flipped?: boolean; destination?: number }>()
+
+// 走后揭子沿用普通棋子的位移动画。减少动态效果、原地揭子和回退时立即换面。
+const travelling=shallowRef<Piece>()
+watch(()=>props.piece,(next,old,clean)=>{
+  travelling.value=undefined
+  if(!old.covered||next.covered||next.at===old.at||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  travelling.value=old
+  // 没有 transitionend 的情形（例如切到后台）也要能换面。
+  const timer=window.setTimeout(()=>travelling.value=undefined,300)
+  clean(()=>window.clearTimeout(timer))
+})
 
 // 字图顺序与 tools/render_pieces.py 一致。独立于 Android 系统的字体回退。
 // 种类决定贴图列，阵营决定行。切换中文显示名不影响棋子的外观。
@@ -22,12 +34,13 @@ function pieceTransform(at: number) {
 
 <template>
   <div class="token" aria-hidden="true" :data-piece-id="piece.id"
-    :class="[piece.side, light, { selected, recent, advising: destination !== undefined }]"
+    @transitionend.self="travelling=undefined"
+    :class="[travelling?.side ?? piece.side, light, { selected, recent, advising: destination !== undefined }]"
     :style="{ transform: pieceTransform(orient(piece.at,flipped)),
       '--origin': pieceTransform(orient(piece.at,flipped)),
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
-    <span v-if="piece.covered" class="disc lettering hidden-face">弈</span>
+    <span v-if="travelling || piece.covered" class="disc lettering hidden-face">{{travelling?.name ?? piece.name}}</span>
     <span v-else-if="piece.extra" class="disc lettering fused">{{piece.name}}</span>
     <span v-else-if="!atlas" class="disc lettering">{{ piece.name }}</span>
     <span v-else class="disc" :data-label="piece.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
@@ -99,7 +112,9 @@ function pieceTransform(at: number) {
   85%,100% { transform:var(--origin) }
 }
 @media (prefers-reduced-motion:reduce) { .advising {animation:none} }
-.token .disc.hidden-face {color:#f3d491;background:radial-gradient(circle at 40% 28%,#396058,#0e302e);font: bold 5cqw var(--brush)}
+.token .disc.hidden-face {color:#f3d491;background:radial-gradient(circle at 40% 28%,#396058,#0e302e);font: bold 5.7cqw var(--brush);border:2px dashed #ffe39a}
+.token.red .disc.hidden-face{background:radial-gradient(circle at 40% 28%,#ac4432,#611c15)}
+.token .disc.hidden-face::after{content:'暗';position:absolute;right:-10%;bottom:-6%;background:#27231d;color:#ffe5a1;font: bold max(9px,2.1cqw)/1.2 sans-serif;border-radius:3px;padding:1px 2px}
 .token .disc.fused {font:bold 3.4cqw var(--brush);background:linear-gradient(130deg,#fff9da,#ecb464);border-color:#834416}
 .effect {position:absolute;bottom:0;right:-5%;font: bold max(10px,2.15cqw)/1.35 sans-serif;background:#273a66;color:white;border-radius:.6cqw;padding:0 .4cqw}
 </style>
