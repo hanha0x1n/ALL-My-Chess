@@ -346,4 +346,31 @@ button{padding:7px 5px;font-size:14px;min-height:37px}
 h2{font-size:24px}.readout{padding:9px 0;display:flex;align-items:center;gap:10px;font-size:14px;margin:0}
 .readout b{font-size:17px;flex:none}.label{margin:4px 0}.time{padding:6px}.buttons{gap:5px}
 }
+/* 矮屏横放时操作区紧邻棋盘。窄屏保持整行触点，避免用整体缩放挤压按钮。 */
+@media(orientation:landscape) and (min-width:560px) and (max-height:540px){
+  .variant{width:100%;max-width:960px;grid-template-columns:minmax(0,1.12fr) minmax(268px,1fr);gap:12px}
+  .boardbox{width:min(100%,calc(var(--room)*.88))}
+  .desk{padding:12px}
+  h2{font-size:23px}
+  .readout{display:flex;align-items:center;gap:8px;font-size:14px;padding:9px 0;margin:0}
+  .readout b{font-size:16px;flex:none}
+  .time{padding:6px}.label{margin:4px 0}.buttons{gap:6px}
+  button{min-height:38px;padding:6px 4px;font-size:14px}
+}
+@media(max-height:365px) and (orientation:landscape),(max-height:645px) and (orientation:portrait){
+  .desk{padding:8px 10px;border-radius:12px}
+  .label{margin:3px 0;font-size:13px}
+  .readout,.time{padding:4px;font-size:13px}
+  .readout b{font-size:15px}
+  .buttons{gap:4px;margin-top:6px}
+  button{min-height:36px;font-size:13px;padding:5px 3px}
+  h2{font-size:20px}
+}
+@media(orientation:portrait) and (max-height:740px){
+  .variant{gap:8px}
+  .boardbox{width:min(100%,max(270px,calc((var(--room) - 266px)*.88)))}
+}
+@media(orientation:portrait) and (max-height:645px){
+  .boardbox{width:min(100%,max(266px,calc((var(--room) - 228px)*.88)))}
+}
 </style>
