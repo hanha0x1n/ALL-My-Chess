@@ -1,5 +1,5 @@
 // 只读地比较走子前后局面，返回全部命中、默认主项与必播信息。棋规和胜负始终由 game.ts 决定。
-import { finished, legalMoves, move, type Game, type Piece } from './game.ts'
+import { finished, legalMoves, type Game, type Piece } from './game.ts'
 import { tradesUp } from './pieces.ts'
 import { attackers, captureInfo, simulate } from './rules/movement.ts'
 
@@ -73,19 +73,21 @@ export function findFinishes(g:Game): Finish[] {
   }
 }
 
-// 遍历一轮合法应手。只要能解围、反将或结束对局，就不提前报必得子。
-function afterEveryReply(g:Game, victim:Piece, test:(next:Game, target:Piece)=>boolean) {
-  const replies=legalMoves(g)
-  return replies.length>0 && replies.every(step=>{
-    const next=move(g,step.from,step.to)!
-    if (finished(next) || next.checked) return false
-    return test(next,next.pieces.find(p=>p.id===victim.id)!)
+// 被将时，保护子可能只是不能立即应将，仍然是根。检查保护线是否被牵制，
+// 只排除会暴露新将军线的保护子，不让另一路已存在的将军把全盘保护都变成假根。
+function canWinTarget(g:Game, attacker:Piece, target:Piece,
+    info:NonNullable<ReturnType<typeof captureInfo>>, checking:Piece[]) {
+  if (['pawn','horse','cannon'].includes(attacker.kind) && tradesUp(attacker,target)) return true
+  if (info.replies.length) return false
+  if (!info.defenders.length) return true
+  const king=g.pieces.find(p=>p.side===target.side && p.kind==='general')!
+  return !info.defenders.some(guard=>{
+    // 将帅自己回吃必须安全，已由上面的合法回吃检查覆盖。
+    if (guard.kind==='general') return false
+    const board=g.pieces.filter(p=>p.id!==attacker.id && p.id!==target.id)
+      .map(p=>p.id===guard.id ? {...p,at:target.at} : p)
+    return attackers(board,king.at,attacker.side).every(p=>checking.some(c=>c.id===p.id))
   })
-}
-
-// 抽子允许兵卒换車马炮、马炮换車。其它攻击仍须无根，不能只看攻击方向。
-function canWinTarget(attacker:Piece, target:Piece, replies:number) {
-  return replies===0 || (['pawn','horse','cannon'].includes(attacker.kind) && tradesUp(attacker,target))
 }
 
 // 若对手能合法吃掉将军子且不亏回吃代价（白吃或以小换大），不额外报抽子。
@@ -96,23 +98,16 @@ function sacrificesChecker(g:Game, checking:Piece[]) {
   }))
 }
 
-// 应将可能解除牵制或补根。每种应手之后都要用本手新增的攻击重新试吃。
-function winsTarget(g:Game, victim:Piece, threats:Set<number>) {
-  return threats.size>0 && afterEveryReply(g,victim,(next,target)=>
-    attackers(next.pieces,target.at,next.turn).some(p=>{
-      if (!threats.has(p.id)) return false
-      const info=captureInfo(next.pieces,p.at,target.at)
-      return info && canWinTarget(p,target,info.replies.length)
-    }))
-}
-
-// 打死車独立判断所有攻击者，允许用小子换車。
+// 打死車只看这辆車当前的活动范围。检查它能否兑車或落到安全点，不推演其它棋子的应招。
 function trapsRook(g:Game, victim:Piece) {
-  return afterEveryReply(g,victim,(next,target)=>
-    attackers(next.pieces,target.at,next.turn).some(p=>{
-      const info=captureInfo(next.pieces,p.at,target.at)
-      return info && (!info.replies.length || tradesUp(p,target))
-    }))
+  return legalMoves(g,victim.at).every(({from,to})=>{
+    if (g.pieces.some(p=>p.at===to && p.kind==='rook')) return false
+    const pos=simulate(g,from,to)!
+    return attackers(pos.pieces,to,pos.turn).some(p=>{
+      const info=captureInfo(pos.pieces,p.at,to)
+      return info && (!info.replies.length || tradesUp(p,victim))
+    })
+  })
 }
 
 // 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
@@ -162,11 +157,12 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {
+    let checking:Piece[]=[]
     let allowPin=false
     // 移开蹩腿子也能造成马将军。只认落子后唯一的将军子，不限本手移动的棋子。
     if (check) {
       const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
-      const checking=attackers(g.pieces,king.at,before.turn)
+      checking=attackers(g.pieces,king.at,before.turn)
       allowPin=!sacrificesChecker(g,checking)
       const horse=checking.length===1 ? checking[0] : undefined
       if (horse?.kind==='horse') {
@@ -187,22 +183,21 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     const newAttackers=new Set<number>()
     for (const target of targets) {
       const previousLines=attackers(before.pieces,target.at,before.turn)
-      const pinThreats=new Set<number>()
-      let created=false
+      // 闪将时，让开将军线路的兵卒也可以抽子。只按本手新形成的合法威胁判定。
+      let pin=false, rookThreat=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
         const info=captureInfo(g.pieces,a.at,target.at)
         if (!info) continue
         const old=before.pieces.find(p=>p.id===a.id)!
         if (captureInfo(before.pieces,old.at,target.at)) continue
-        if (allowPin && canWinTarget(a,target,info.replies.length)) pinThreats.add(a.id)
+        if (allowPin && canWinTarget(g,a,target,info,checking)) pin=true
+        if (!check && target.kind==='rook' && (!info.replies.length || tradesUp(a,target))) rookThreat=true
         if (a.kind!=='general' && !previousLines.some(p=>p.id===a.id) &&
             !captureInfo(g.pieces,target.at,a.at)) newAttackers.add(a.id)
-        created=true
       }
-      if (!created) continue
-      if (allowPin && winsTarget(g,target,pinThreats))
+      if (pin)
         hits.add(target.kind==='rook'?'pinRook':target.kind==='horse'?'pinHorse':'pinCannon')
-      if (!check && target.kind==='rook' && trapsRook(g,target)) hits.add('trap')
+      if (rookThreat && trapsRook(g,target)) hits.add('trap')
     }
     if (newAttackers.size>=2) hits.add('reveal')
   }

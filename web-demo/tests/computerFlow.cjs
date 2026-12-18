@@ -28,6 +28,28 @@ async function run(){
   const show=text=>p.getByText(text,{exact:true}).first().waitFor()
   const read=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('xiangqi.local.v3')))
   try{
+    // 用自定义棋局手动重走人机截图中的黑卒闪将，避免依赖引擎每次都选同一步。
+    await create()
+    await click('自定义棋局')
+    await p.locator('textarea').fill('1nbakabnr/9/2P6/4r1P1P/9/9/2R1p1R2/1C5C1/9/1cBAKABc1 b - - 0 1')
+    await click('导入');await click('使用这个局面');await click('开始对局')
+    await p.evaluate(()=>{
+      window.voices=[]
+      const play=HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play=function(){
+        if(this.src.includes('/voice/')) this.addEventListener('playing',()=>{
+          window.voices.push(new URL(this.currentSrc).pathname)
+        },{once:true})
+        return play.call(this)
+      }
+    })
+    await at(58);await at(57)
+    await p.waitForFunction(()=>window.voices.length>0)
+    assert.equal(await p.locator('.call').textContent(),'将军抽車')
+    await shot('pawn-check')
+    assert.deepEqual(await p.evaluate(()=>window.voices),['/voice/pinRook.wav'])
+    console.log('OK 卒五平四闪将，单播将军抽車并显示同名提示')
+    await p.close()
     await create()
     assert.equal(await p.evaluate(()=>crossOriginIsolated),true)
     await click('人机对战');await shot('computer')

@@ -1,5 +1,6 @@
 // 人工标注的固定样例，包含正常开局、短棋谱、构造局面与反例。标签与识别器分开维护。
 import { start, move, type Game } from '../src/game.ts'
+import { fromFen } from '../src/positionCode.ts'
 import { redMate, blackMate, setup } from './positions.ts'
 import type { Cue } from '../src/tactics.ts'
 
@@ -19,7 +20,12 @@ const one={0:1,2:2,3:3,5:5,6:6,8:17,7:24,1:89,9:58,11:27,15:35,16:82,17:64,19:76
 const two={0:1,2:2,3:3,5:13,6:6,8:68,7:24,1:89,9:49,11:27,15:35,16:82,17:64,19:76,20:85,21:84,23:52,25:40,26:67,27:54,29:32,30:42,31:62}
 const three={...two,6:22,7:31,29:33}
 
+// 黑卒让出中线，黑車将军。红方左右炮平中均能挡将并反将，不能抹去本手的卒攻俥。
+const pawnCheck='1nbakabnr/9/2P6/4r1P1P/9/9/2R1p1R2/1C5C1/9/1cBAKABc1 b - - 0 1'
 export const samples:Sample[]=[
+  {name:'人机截图 · 黑卒闪将抽俥，红炮可以反将',initial:fromFen(pawnCheck),steps:[58,57],expected:['pinRook','check'],ply:10},
+  {name:'黑卒闪将抽傌，保留红炮反将',initial:fromFen(pawnCheck.replace('2R1p','2N1p')),steps:[58,57],expected:['pinHorse','check'],ply:10},
+  {name:'黑卒闪将抽炮，保留红炮反将',initial:fromFen(pawnCheck.replace('2R1p','2C1p').replace('1C5C1','1C7')),steps:[58,57],expected:['pinCannon','check'],ply:10},
   caseOf('截图一 · 两車互吃加马攻炮',one,64,47),
   {name:'截图二 · 飞象解将恢复两条旧車路',initial:setup(two,'black'),steps:[6,22],expected:[],ply:26},
   caseOf('截图三 · 两車互吃加马攻車',three,64,57),
@@ -73,7 +79,7 @@ export const samples:Sample[]=[
   caseOf('两马互吃不能与俥凑闪击',{16:36,17:38,1:40,4:5},38,21),
   caseOf('兵后仍有挡子',{16:36,27:38,11:40,28:39},38,29),
   caseOf('吃卒兼将军抽車',{20:86,17:32,0:38,11:21},32,21,'pinRook','hook','check','take'),
-  caseOf('移将后马被钉住',{17:32,0:38,11:21},32,21,'hook','check','take'),
+  caseOf('当下马抽車，不预判移将后马被钉住',{17:32,0:38,11:21},32,21,'pinRook','hook','check','take'),
   caseOf('将军抽炮',{20:86,17:32,9:38},32,21,'pinCannon','hook','check'),
   caseOf('封马腿后将军抽马',{20:86,17:32,1:28,11:21,12:29},32,21,'pinHorse','hook','check','take'),
   // 同样是马将军，有根車可以抽，有根马炮不可抽。
@@ -87,7 +93,7 @@ export const samples:Sample[]=[
   caseOf('唯一应将后仍是假根可抽車',{20:86,17:32,0:38,8:40,24:76,3:3},32,21,'pinRook','hook','check'),
   caseOf('马攻有根車应将后失根仍抽車',{20:86,4:3,17:31,0:37,8:40,24:76,3:12},31,20,'pinRook','check'),
   caseOf('马攻有根炮应将后失根仍不抽',{20:86,4:3,17:31,9:37,8:40,24:76,3:12},31,20,'check'),
-  caseOf('任一应将能解钉护炮就不抽',{20:86,17:38,9:28,8:31,24:76},38,21,'hook','check'),
+  caseOf('当下炮是假根，能移将解钉仍抽炮',{20:86,17:38,9:28,8:31,24:76},38,21,'pinCannon','hook','check'),
   caseOf('唯一应将后炮仍是假根可抽',{20:86,17:38,9:28,8:31,24:76,3:3},38,21,'pinCannon','hook','check'),
   caseOf('兵将军抽有根马',{20:86,16:15,27:22,1:12,8:9},22,13,'pinHorse','check'),
   caseOf('兵将军抽有根炮',{20:86,16:15,27:22,9:12,8:9},22,13,'pinCannon','check'),

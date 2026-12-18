@@ -64,7 +64,7 @@ function useBoard(text:string){fen.value=text;editing.value=false}
       <p v-if="warning" role="alert">{{warning}}</p>
       <button class="primary begin" @click="emit('start',mode,black,{fen,difficulty:computer?level:undefined})">{{summary ? '另开新局' : '开始对局'}}</button>
     </div>
-    <small>v6.11</small>
+    <small>v6.11.1</small>
   </div>
 </template>
 
