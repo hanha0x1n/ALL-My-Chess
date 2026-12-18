@@ -156,20 +156,22 @@ test('单車生根可退砲，保护子若被牵制则不能充当真根',()=>{
   strictEqual(moveHints(setup({0:2,4:3,8:54,16:36,20:58,24:56}),36).get(38),'risky')
 })
 
-test('俥和車有根也亮灯，翻转交换颜色，落点仍按有根标绿',()=>{
+test('同级俥車有根互换，双方视角的被保护子都不亮灯，落点为绿',()=>{
   for (const side of ['red','black'] as const) {
     const g=side==='red' ? setup({0:2,16:36,24:56}) : setup({16:20,0:36,8:56},'black')
     strictEqual(moveHints(g,36).get(38),'safe')
     const next=move(g,36,38)!
-    strictEqual(threats(next,side).get(38),'danger')
-    strictEqual(threats(next,next.turn).get(38),'opportunity')
+    strictEqual(threats(next,side).has(38),false)
+    strictEqual(threats(next,next.turn).has(38),false)
   }
 })
-test('被将时压低无关的車灯，仍能提示有根且可被吃的将军車',()=>{
+test('被将只考虑直接将军子，同级兑車有根不亮，无根才亮',()=>{
   const g=setup({0:75,8:77,16:67,24:27,11:36,20:85,4:3},'black')
   const check=move(g,75,76)!
   ok(check.checked)
-  deepStrictEqual([...threats(check,'red')],[[76,'opportunity']])
+  deepStrictEqual([...threats(check,'red')],[])
+  const loose=move(setup({0:75,16:67,24:27,11:36,20:85,4:3},'black'),75,76)!
+  deepStrictEqual([...threats(loose,'red')],[[76,'opportunity']])
   const taken=move(check,67,76)!
   ok(move(taken,77,76))
 })

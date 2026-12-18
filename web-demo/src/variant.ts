@@ -270,10 +270,12 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   if(!n)return
   carryDeal(g,n)
   const goal=g.rules.goal
-  if(goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)){
-    n.end='goal';n.winner=g.turn
-  }else if(actions(n).next().done){
-    n.end=n.checked?'checkmate':'stalemate';n.winner=g.turn
+  // 吃子目标与将死可在同一手达成。此时保留杀法，单纯达标仍按目标胜出。
+  const reached=goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)
+  const blocked=(!reached||n.checked)&&actions(n).next().done
+  if(reached||blocked){
+    n.end=blocked&&n.checked?'checkmate':reached?'goal':'stalemate'
+    n.winner=g.turn
   }else if(n.quiet>=drawLimit)n.end='no-capture'
   else if(n.quiet){
     n.keys=[...g.keys,key(g)]

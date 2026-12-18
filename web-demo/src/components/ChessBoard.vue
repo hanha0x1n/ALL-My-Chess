@@ -7,13 +7,34 @@ import { usePieceAtlas } from '../pieceAtlas'
 import { orient, threats, type MoveHints } from '../boardView'
 import type { Step } from '../rules/movement'
 import { hitsPoint } from '../pointHit'
+import { findFinishes, type Finish } from '../tactics'
+import MateScene from './MateScene.vue'
 import BoardGrid from './BoardGrid.vue'
 import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
-const emit = defineEmits<{ choose: [at: number] }>()
+const props = defineProps<{ view?: 'live'|'review'|'trial'|'preview'; perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
+const emit = defineEmits<{ choose: [at: number]; mateDone: [] }>()
+
+// 棋盘根据实际终局播放，独立于语音开关、走子来源和联网补回的步数。
+// 实战只播一次。回放重新走到末手、沙盘重新将死均可再播，退出时不重播实战。
+const mate = shallowRef<Finish[]>()
+let liveShown = false
+watch([() => props.game.end === 'checkmate', () => props.view], ([ended, view]) => {
+  mate.value = undefined
+  if (view === 'preview') return
+  if (!view || view === 'live') {
+    if (!ended) liveShown = false
+    if (liveShown) return
+    liveShown = ended
+  }
+  if (ended) mate.value = findFinishes(props.game)
+}, { immediate: true })
+function dismissMate() {
+  mate.value = undefined
+  if (!props.view || props.view === 'live') emit('mateDone')
+}
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
 function choosePoint(event: MouseEvent, at: number) {
@@ -77,7 +98,7 @@ function describe(at: number, piece?: Piece) {
   return point + trace + (piece?.covered ? labels[piece.side]+'暗子，按'+piece.name+'走' : piece ? labels[piece.side] + piece.name : '空位') +
     (piece?.frozen?'，定身剩余'+piece.frozen:piece?.muted?'，禁吃剩余'+piece.muted:'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
-    (props.targets?.get(at) === 'risky' ? '，可走，被吃后无法回吃' :
+    (props.targets?.get(at) === 'risky' ? '，可走，可能丢子或换亏' :
       props.targets?.has(at) ? (piece ? '，可吃' : '，可走') : '')
 }
 </script>
@@ -107,12 +128,14 @@ function describe(at: number, piece?: Piece) {
         :destination="advice?.from === piece.at ? screen(advice.to) : undefined"
         :selected="selected === piece.at" :recent="showRecent !== false && game.last?.to === piece.at" />
     </div>
+    <MateScene v-if="mate" :key="view" :last="game.last" :matches="mate" @done="dismissMate"/>
   </div>
 </template>
 
 <style scoped>
 /* 木框、底纹和线条颜色。更换主题时先看这里。 */
 .frame {
+  position: relative;
   width: 100%;
   padding: 1.6%;
   border-radius: 2.5%;

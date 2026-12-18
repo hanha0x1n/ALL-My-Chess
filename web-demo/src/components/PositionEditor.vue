@@ -115,7 +115,7 @@ onUnmounted(()=>{window.removeEventListener('chess-back',close);window.removeEve
 </script>
 <template>
   <div class="workshop">
-    <div class="preview"><ChessBoard :game="display" :selected="selected" :playing="false" :show-lights="false" @choose="place"/></div>
+    <div class="preview"><ChessBoard view="preview" :game="display" :selected="selected" :playing="false" :show-lights="false" @choose="place"/></div>
     <div class="desk">
       <div class="bar"><h2>自定义棋局</h2><button class="link" @click="emit('close')">返回</button></div>
       <div class="bar"><button v-for="side in (['red','black'] as const)" :key="side" :aria-pressed="board.turn===side"

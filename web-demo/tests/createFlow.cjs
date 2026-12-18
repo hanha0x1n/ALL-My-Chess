@@ -77,10 +77,16 @@ async function run(){
     await click('翻转');await turn(1);assert.ok(await btn('支招').isEnabled());await click('支招');await p.locator('svg.route').waitFor()
     console.log('OK 纯揭棋人机、暗子还原、换边后红方自动走')
     await p.close()
-    for(const hidden of [false,true]){
+    for(const mode of ['custom','camp','finish']){
+      const hidden=mode==='camp'
       await create()
       if(hidden){await click('揭棋')}
-      else{
+      else if(mode==='finish'){
+        await click('自定义棋局')
+        await p.locator('textarea').fill('rnbakabnr/9/1c5c1/4C1p2/p1p5p/7C1/P1P1P1P1P/9/9/RNBAKABNR w - - 0 1')
+        await click('导入');await click('使用这个局面')
+        await click('使用创造规则');await flag('自由兵卒')
+      }else{
         await click('自定义棋局');await click('黑方先行');await click('使用这个局面')
         await click('使用创造规则');await flag('自由兵卒');await click('技能');await flag('定身')
       }
@@ -102,6 +108,19 @@ async function run(){
       await click('入座');await click('准备',a);await click('准备')
       await turn(0);await turn(0,a)
       assert.equal(await btn('翻转').count(),0);assert.equal(await btn('支招').count(),0)
+      if(mode==='finish'){
+        await tap(52,a);await tap(49,a)
+        await Promise.all([a,p].map(async q=>{
+          await q.locator('.finale svg').waitFor()
+          assert.equal(await q.locator('video').count(),0)
+          await q.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
+          assert.match(await q.locator('video').getAttribute('src'),/battery.mp4/)
+        }))
+        await shot('custom-room-film')
+        console.log('OK 自定义创造房两端同时将死，均先显示绝杀再播放重炮')
+        await a.close();await p.close()
+        continue
+      }
       const first=hidden?a:p,other=hidden?p:a
       if(hidden){await tap(64,a);await tap(67,a)}
       else{await click('定身');await tap(81)}

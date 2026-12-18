@@ -15,7 +15,6 @@ import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
-import MateScene from './components/MateScene.vue'
 import { words, type Feedback } from './tactics'
 import { setMusic, announceStep, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
@@ -112,10 +111,9 @@ function announce(history:Game[], at:number, simulated=false) {
   silence()
   const prior=simulated ? (inReplay.value ? frames.value[cursor.value-1] : live.value.history.at(-2)) : undefined
   const result=announceStep(history,at,prefs.value.voice,prior)
-  if (!result?.main) return
+  if (!result?.main || history[at]?.end==='checkmate') return
   notice.value=result
-  if (history[at]?.end!=='checkmate')
-    noticeTimer=window.setTimeout(hideNotice,1350)
+  noticeTimer=window.setTimeout(hideNotice,1350)
 }
 function musicState() {
   setMusic(prefs.value.music && active.value && !waiting.value && !real.value.end && !document.hidden)
@@ -596,16 +594,14 @@ function returnToBoard() {
     </div>
     <div class="playfield">
       <div class="stage">
-        <ChessBoard :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? undefined : targets"
+        <ChessBoard :view="trial ? 'trial' : reviewing ? 'review' : 'live'" @mate-done="finish"
+          :game="shown" :selected="advice ? null : selected" :targets="advice || !prefs.legal ? undefined : targets"
           :show-lights="prefs.lights" :show-recent="prefs.recent"
           :flipped="flipped" :perspective="mine" :advice="advice" :playing="playing || reviewing || (!trial && botTurn)" @choose="handlePoint">
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
-        <!-- 推演与回放也能看杀法，只有正式对局才进入结算。 -->
-        <MateScene v-if="playing || (notice && shown.end==='checkmate')" :last="shown.last"
-          :matches="notice?.mates ?? []" @done="playing ? finish() : hideNotice()"/>
-        <div v-else-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
+        <div v-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
           <span>{{ words[notice.main] }}</span>
         </div>
       </div>
@@ -615,7 +611,7 @@ function returnToBoard() {
       <p v-if="warning" role="alert">{{ warning }}</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
       <p v-else-if="!shown.end && drawWarning(shown.trail)" class="warning">{{drawWarning(shown.trail)}}</p>
-      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>被吃后无法回吃</span></p>
+      <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>可能丢子或换亏</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>

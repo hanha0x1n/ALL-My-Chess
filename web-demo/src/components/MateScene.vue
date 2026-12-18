@@ -1,4 +1,14 @@
 <!-- 仅显示已判定的杀法。点击跳过、播放失败或等待超时均能回到原结算流程。 -->
+<script lang="ts">
+// 安卓直接向 window 发送返回事件。应用启动时先注册此入口，播放期间只关闭最上层的绝杀。
+let activeSkip: (() => void) | undefined
+export function handleMateBack(event: Event) {
+  if (!activeSkip || (event instanceof KeyboardEvent && event.key !== 'Escape')) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  activeSkip()
+}
+</script>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { words, type Finish } from '../tactics'
@@ -50,15 +60,22 @@ function play(event:Event) {
   void clip.play().catch(()=>{ if (clip.isConnected) fallback() })
 }
 onMounted(()=>{
+  activeSkip=finish
+  window.addEventListener('keydown',handleMateBack,true)
   const delay=travelMs(props.last)
   if(delay)timer=window.setTimeout(()=>phase.value='intro',delay+30)
   else phase.value='intro'
 })
-onUnmounted(()=>{ closed=true; window.clearTimeout(timer) })
+onUnmounted(()=>{
+  closed=true
+  window.clearTimeout(timer)
+  if(activeSkip===finish)activeSkip=undefined
+  window.removeEventListener('keydown',handleMateBack,true)
+})
 </script>
 
 <template>
-  <div class="ending" @keydown.esc.stop.prevent="finish">
+  <div class="ending">
     <Finale v-if="phase==='intro'" @done="afterIntro" @skip="finish"/>
     <button v-else-if="phase==='film' && selected" ref="surface" class="finale film" :aria-label="words[selected]+'，点击跳过'" @click="finish">
       <video v-if="!reduce && !failed" :key="selected" :src="'/finales/'+selected+'.mp4'" muted playsinline

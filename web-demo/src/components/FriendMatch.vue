@@ -4,7 +4,6 @@ import { drawWarning } from '../rules/adjudication'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { fromFen } from '../positionCode'
 import ChessBoard from './ChessBoard.vue'
-import MateScene from './MateScene.vue'
 import { labels, endings, type Game } from '../game'
 import { clocks, formatTime, mustReturn, presets, type Settings } from '../localMatch'
 import { phrases, requests, type RoomView, type Action } from '../roomProtocol'
@@ -13,7 +12,7 @@ import { moveHints } from '../boardView'
 import { replay } from '../record'
 import { notation } from '../notation'
 import { playPiece,playLanding } from '../pieceSound'
-import { words, type Feedback } from '../tactics'
+import { words } from '../tactics'
 import { announceStep, stopVoice, setMusic } from '../matchAudio'
 
 const props=defineProps<{code:string; room:RoomView; prefs:Settings; connected:boolean; busy:boolean; skew:number; error:string;
@@ -32,7 +31,6 @@ const toast=ref('')
 const selected=ref<number|null>(null)
 const trial=ref<Session>()
 const cursor=ref<number>()
-const feedback=shallowRef<Feedback>()
 const frames=shallowRef<Game[]>([])
 const frame=computed(()=>cursor.value===undefined?frames.value.at(-1)!:frames.value[cursor.value]!)
 const game=computed(()=>trial.value?current(trial.value):frame.value)
@@ -60,7 +58,6 @@ function hint(text:string){
 // 沙盘的入口和前一手要固定，对手实战走子不会改变模拟中的再将判断。
 let prior:Game|undefined
 function clearCall(){
-  feedback.value=undefined
   stopVoice()
   clearTimeout(timer)
   toast.value=''
@@ -68,8 +65,7 @@ function clearCall(){
 function showStep(history:Game[],i:number){
   clearCall()
   const found=announceStep(history,i,props.prefs.voice,trial.value?prior:undefined)
-  if (history[i]?.end==='checkmate') feedback.value=found
-  else if (found?.main) hint(words[found.main])
+  if (history[i]?.end!=='checkmate' && found?.main) hint(words[found.main])
 }
 function undoTrial(){
   if (!trial.value || !undo(trial.value)) return
@@ -129,7 +125,7 @@ async function submit(action:Action){
 // 仅棋谱变化时重建本机回放。在线状态与聊天更新不会打断选子，也不会重复播报。
 watch(()=>props.room,(r,old)=>{
   const reset=r.round!==old?.round
-  if (reset) { leaveReplay();panel.value=undefined;feedback.value=undefined }
+  if (reset) { leaveReplay();panel.value=undefined }
   if (reset || old.rev!==r.rev) {
     const opening=r.fen?fromFen(r.fen):replay(r.opening).at(-1)!
     const history=replay(r.steps,opening)
@@ -189,12 +185,12 @@ onUnmounted(()=>{
 <template>
   <div class="duel">
     <div class="surface" :class="{sim:trial}">
-      <ChessBoard :game="game" :selected="point" :targets="targets" :flipped="room.side==='black'"
+      <ChessBoard :view="trial ? 'trial' : cursor!==undefined ? 'review' : 'live'"
+        :game="game" :selected="point" :targets="targets" :flipped="room.side==='black'"
         :show-lights="prefs.lights" :show-recent="prefs.recent" @choose="pointAt"
         :playing="!trial && (locked || !started || !ownTurn || cursor!==undefined)"/>
       <span v-if="trial" class="trial-seal">沙盘</span>
       <span v-if="toast" class="bubble" role="status">{{toast}}</span>
-      <MateScene v-if="feedback" :last="game.last" :matches="feedback.mates" @done="feedback=undefined"/>
     </div>
     <div class="sheet">
       <div class="line">

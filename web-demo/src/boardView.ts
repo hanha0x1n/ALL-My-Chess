@@ -9,32 +9,32 @@ import {actions,previewAction,type Op,type Variant} from './variant.ts'
 export const orient = (at: number, flipped = false) => flipped ? POINT_COUNT - 1 - at : at
 export const canSuggest = (g: Game, mine: Side) => !finished(g) && g.turn === mine
 
-// 威胁灯关注现局。逐一检验真实吃法，若传入灯光目标，还要考虑双方子力等级。
-function exposed(g: Game, at: number, side: Side, lightTarget?: Piece) {
+// 落点和威胁灯都按合法吃法判断。能回吃只说明有根，拿马换兵仍然亏子。
+function exposed(g: Game, target: Piece) {
+  if (target.kind === 'general') return false
+  const { at, side } = target
   const {attackers,captureInfo}=tacticalBoard(g)
   return attackers(g.pieces, at, opposite(side)).some(piece => {
     const info = captureInfo(g.pieces, piece.at, at)
-    if (!info) return false
-    if (!info.replies.length) return true
-    return lightTarget && (lightTarget.kind === 'rook' || lightTarget.extra==='rook' || tradesUp(piece,lightTarget))
+    return !!info && (!info.replies.length || tradesUp(piece, target))
   })
 }
 
-// 先试走，落点提示仍然只看有无真根。对方吃后本方能合法回吃，就有根。
+// 先试走，再看对方能否直接得子或用低级子换高级子。
 // 红色也允许走，可能是主动兑子或弃子。非法点不进入映射。
 export type MoveHints = ReadonlyMap<number, 'safe' | 'risky'>
 export function moveHints(game: Game, from: number): MoveHints {
   const hints = new Map<number, 'safe' | 'risky'>()
   for (const { to } of legalMoves(game, from)) {
     const after = move(game, from, to)!
-    const risky = !finished(after) && exposed(after, to, game.turn)
+    const risky = !finished(after) && exposed(after, after.pieces.find(p => p.at === to)!)
     hints.set(to, risky ? 'risky' : 'safe')
   }
   return hints
 }
 
 // 将帅警示优先，被将时只额外检查上一步直接将军的子。
-// 俥和車被攻、其余子被低级子攻击时，即使有根也亮灯。此例外不改变落点颜色或长捉判定。
+// 威胁灯和落点共用换子判断，不参与长捉裁决。
 export function threats(g: Game, mine: Side) {
   const lights = new Map<number,'danger'|'opportunity'>()
   if (finished(g)) return lights
@@ -45,7 +45,7 @@ export function threats(g: Game, mine: Side) {
     targets = tacticalBoard(g).attackers(g.pieces,king.at,opposite(g.turn)).filter(p=>p.at===g.last!.to)
   }
   for (const p of targets) {
-    if (p.kind !== 'general' && exposed(g,p.at,p.side,p)) {
+    if (exposed(g, p)) {
       lights.set(p.at, p.side===mine ? 'danger' : 'opportunity')
     }
   }
@@ -60,7 +60,7 @@ export function variantHints(g:Variant,op:Op,from:number){
     const goal=g.rules.goal
     const won=goal!=='normal'&&n.stats[g.turn].score>=(goal==='three'?3:1)
     const target=n.pieces.find(p=>p.at===a.to)!
-    map.set(a.to,!won&&target.kind!=='general'&&exposed(n,target.at,target.side)?'risky':'safe')
+    map.set(a.to,!won&&target.side===g.turn&&exposed(n,target)?'risky':'safe')
   }
   return map
 }

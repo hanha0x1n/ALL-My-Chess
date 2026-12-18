@@ -16,13 +16,13 @@ async function run(){
   const br=await chromium.launch({channel:'msedge',headless:true})
   let p
   const errors=[]
-  const start=async(list,touch,variant=false,swaps)=>{
+  const start=async(list,touch,variant=false,swaps,mixed=false)=>{
     if(p)await p.close()
     p=await br.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},isMobile:touch,hasTouch:touch})
     p.setDefaultTimeout(7000)
     p.on('pageerror',e=>errors.push(e.message))
-    await p.addInitScript(({list,variant,swaps})=>{
-      const launch={setup:{flags:variant?['advisor']:[],veil:variant?'none':'camp',goal:'normal',pairs:[]},preset:0,black:false}
+    await p.addInitScript(({list,variant,swaps,mixed})=>{
+      const launch={setup:{flags:variant?['advisor']:[],veil:variant?'none':mixed?'mixed':'camp',goal:'normal',pairs:[]},preset:0,black:false}
       const clock={preset:0,startBlack:false,since:null,elapsed:0,spent:list.map(()=>1500)}
       // 用初始位置对调少量底牌，精确复现用户截图，走子仍由页面完成。
       let deal
@@ -43,7 +43,7 @@ async function run(){
         if(this.src.includes('/voice/'))this.addEventListener('playing',()=>window.heard.push(new URL(this.currentSrc).pathname),{once:true})
         return play.call(this)
       }
-    },{list,variant,swaps})
+    },{list,variant,swaps,mixed})
     await p.goto(url)
     await click('继续特殊对局')
     await p.locator('.variant').waitFor()
@@ -122,20 +122,37 @@ async function run(){
     await step(67,31);await heard('again');await shot('again')
     assert.deepEqual(await p.evaluate(()=>window.heard),['/voice/again.wav'])
     console.log('OK 再将共用单播、沙盘入口追溯同方上一手')
-    for(const variant of [false,true]){
+    for(const mode of ['camp','mixed','creation']){
+      const variant=mode==='creation'
       const before=variant?[walk(64,67),walk(27,36),walk(67,31),walk(35,44),walk(70,52),walk(29,38)]:mate
-      await start(before,!variant,variant)
+      await start(before,!variant,variant,variant?undefined:[],mode==='mixed')
+      if(variant){
+        await click('沙盘')
+        await step(52,49)
+        await p.locator('.finale svg').waitFor()
+        assert.equal(await p.locator('video').count(),0)
+        // 在播放中发送返回信号，避免截图耗时超过短片时长。
+        await p.waitForFunction(()=>{
+          if(!(document.querySelector('video')?.currentTime>.08))return false
+          return !window.dispatchEvent(new Event('chess-back',{cancelable:true}))
+        })
+        assert.equal(await p.locator('.ending').count(),0)
+        await click('返回实战')
+        assert.equal((await saved()).list.length,before.length)
+        await p.evaluate(()=>window.heard=[])
+        console.log('OK 创造沙盘绝杀、手机返回只跳过视频、实战步数不变')
+      }
       await step(52,49)
       await heard('battery')
       await p.locator('.finale svg').waitFor()
       assert.equal(await p.locator('video').count(),0)
       assert.equal(await p.locator('.token.moving').count(),0)
       await p.waitForTimeout(580)
-      await shot(variant?'creation-intro':'camp-intro')
+      await shot(mode+'-intro')
       await p.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
       const time=()=>p.locator('.time').innerText()
       const t=await time()
-      await shot(variant?'creation-mate':'camp-mate')
+      await shot(mode+'-mate')
       assert.match(await p.locator('video').getAttribute('src'),/battery.mp4/)
       await p.locator('.film').click()
       await p.waitForTimeout(2250)
@@ -150,11 +167,11 @@ async function run(){
       assert.equal(await p.locator('video').count(),0)
       assert.equal(await p.locator('.token.moving').count(),0)
       await p.waitForTimeout(580)
-      await shot(variant?'creation-replay':'camp-replay')
+      await shot(mode+'-replay')
       await click('退出回放')
       assert.equal(await p.locator('.ending').count(),0)
       assert.equal(await time(),t)
-      console.log('OK',variant?'创造':'揭棋','重炮视频、音频、回放与终局停表',JSON.stringify(t))
+      console.log('OK',mode,'重炮视频、音频、回放与终局停表',JSON.stringify(t))
     }
     assert.deepEqual(errors,[])
   }catch(e){

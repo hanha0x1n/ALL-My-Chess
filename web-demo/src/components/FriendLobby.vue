@@ -65,7 +65,7 @@ onUnmounted(()=>{
     :busy="busy" :skew="skew" :error="error" :act="act" @reconnect="reconnect" @back="emit('back')"/>
   <div v-else class="lobby" :class="{seated:view}">
     <div v-if="view" class="preview">
-      <ChessBoard :game="view.game" :selected="null" :playing="true" :show-lights="false" :flipped="view.side==='black'"/>
+      <ChessBoard view="preview" :game="view.game" :selected="null" :playing="true" :show-lights="false" :flipped="view.side==='black'"/>
     </div>
     <div class="paper">
       <div class="top"><h2><span class="stamp">弈</span>好友联机</h2>

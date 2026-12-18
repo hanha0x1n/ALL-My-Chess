@@ -2,7 +2,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
-import MateScene from './MateScene.vue'
 import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
@@ -98,25 +97,19 @@ function tick(){
 // 保留沙盘入口之前的一手。再将比较同一方上次落子，不能随实战的远端更新而改变。
 let prior:Variant|undefined
 const feedback=shallowRef<Feedback>()
-const scene=shallowRef<Feedback>()
 let cueTimer:number
 function silence(){
   clearTimeout(cueTimer)
   feedback.value=undefined
-  scene.value=undefined
   stopVoice()
 }
 function sound(line:Variant[],at:number,simulated=false){
   silence()
   if(props.prefs.sound)playLanding(line[at]?.last)
   const result=announceStep(line,at,props.prefs.voice,simulated?prior:undefined)
-  if(!result?.main)return
-  if(line[at]?.end==='checkmate'){
-    scene.value=result
-  }else{
-    feedback.value=result
-    cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)
-  }
+  if(!result?.main||line[at]?.end==='checkmate')return
+  feedback.value=result
+  cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)
 }
 watch(()=>props.room,(r,old)=>{
   if(!r||old?.rev===r.rev)return
@@ -261,7 +254,6 @@ watch(()=>!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?
 function deviceBack(e:Event){
   if(e instanceof KeyboardEvent&&e.key!=='Escape')return
   e.preventDefault()
-  if(scene.value){scene.value=undefined;return}
   if(trial.value)simulate()
   else if(cursor.value!==undefined)cursor.value=undefined
   else menu.value=!menu.value
@@ -274,12 +266,12 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
 <template>
   <div class="variant" :class="{simulation:trial}">
     <div class="boardbox">
-      <ChessBoard :game="shown" :selected="selected" :targets="targets" :flipped="mine==='black'" :playing="!allowed"
+      <ChessBoard :view="trial ? 'trial' : cursor!==undefined ? 'review' : 'live'"
+        :game="shown" :selected="selected" :targets="targets" :flipped="mine==='black'" :playing="!allowed"
         :show-lights="prefs.lights" :perspective="mine" :show-recent="prefs.recent" :advice="advice" @choose="select">
         <span v-if="trial" class="trial-seal">沙盘</span>
       </ChessBoard>
-      <MateScene v-if="scene" :last="shown.last" :matches="scene.mates" @done="scene=undefined"/>
-      <div v-else-if="feedback?.main&&!notice" class="call" role="status">{{words[feedback.main]}}</div>
+      <div v-if="feedback?.main&&!notice" class="call" role="status">{{words[feedback.main]}}</div>
       <span v-if="notice" class="toast">{{notice}}</span>
     </div>
     <section class="desk">
