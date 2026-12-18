@@ -176,8 +176,21 @@ async function run(){
     await see(b,'好友想再来一局')
     await click(b,'换边再战')
     await both('共 0 手')
-    await play(b,64,67)
-    await both('第 1 手 · 红方炮八平五')
+    // 换边后两端都要收到相同的真实落子，沙盘和实战走同一个入口。
+    const peers=[b,a]
+    for(const page of peers)await page.evaluate(()=>window.spoken=[])
+    const rescue=[[54,45],[25,43],[81,54],[43,41],[64,55],[41,36]]
+    for(const [i,[from,to]] of rescue.entries()){
+      await play(peers[i%2],from,to)
+      await both('共 '+(i+1)+' 手')
+    }
+    for(const page of peers)assert.deepEqual(await page.evaluate(()=>window.spoken),[])
+    await play(b,45,36);await both('共 7 手')
+    for(const page of peers){
+      await page.waitForFunction(()=>window.spoken.length)
+      assert.deepEqual(await page.evaluate(()=>window.spoken),['/voice/take.wav'])
+    }
+    console.log('OK 普通房换边后双方兵救俥不误报，吃炮均只实播吃')
     await click(a,'求和')
     await click(b,'同意')
     await both('和棋 · 双方同意和棋')

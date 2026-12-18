@@ -10,7 +10,7 @@ import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
 import {clocks,newClock,completeTurn,formatTime,presets,pause,resume,takeBack,mustReturn,type Settings,type Clock} from '../localMatch'
 import {phrases,requests,type Action,type RoomView} from '../roomProtocol'
-import {playPiece,playLanding} from '../pieceSound'
+import {playPiece} from '../pieceSound'
 import {announceStep,stopVoice,setMusic} from '../matchAudio'
 import {levels} from '../positionCode'
 import {searchVariant} from '../variantTask'
@@ -105,8 +105,7 @@ function silence(){
 }
 function sound(line:Variant[],at:number,simulated=false){
   silence()
-  if(props.prefs.sound)playLanding(line[at]?.last)
-  const result=announceStep(line,at,props.prefs.voice,simulated?prior:undefined)
+  const result=announceStep(line,at,props.prefs,simulated?prior:undefined)
   if(!result?.main||line[at]?.end==='checkmate')return
   feedback.value=result
   cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)

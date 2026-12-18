@@ -5,6 +5,8 @@ import { finished, forbiddenCheck, move, start, type Game } from './game.ts'
 
 export interface Session {
   simulation?: boolean
+  // 沙盘首手判断再将的依据，不参与悔棋和实战存档。
+  prior?: Game
   history: Game[]
   selected: number | null
   needsSelection: boolean
@@ -16,9 +18,9 @@ export function createSession(): Session {
 }
 
 // 沙盘只带入当前棋局，保留循环计数。之后的每一步、选择与悔棋栈都独立。
-export function sandbox(game: Game): Session {
+export function sandbox(game: Game, prior?:Game): Session {
   const copy: Game = JSON.parse(JSON.stringify(game))
-  return { simulation: true, history: [copy], selected: null, needsSelection: false }
+  return { simulation: true, prior, history: [copy], selected: null, needsSelection: false }
 }
 
 export function current(session: Session): Game {

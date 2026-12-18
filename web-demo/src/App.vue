@@ -1,7 +1,7 @@
 <!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，普通棋规由 game.ts 执行，变体交给 VariantMatch。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { cancelPendingPlaces, playPiece, playLanding } from './pieceSound'
+import { cancelPendingPlaces, playPiece } from './pieceSound'
 import VariantMatch from './components/VariantMatch.vue'
 import type {Deal} from './veil'
 import {variantReplay,type Launch,type Play} from './variant'
@@ -109,8 +109,7 @@ function silence() {
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const prior=simulated ? (inReplay.value ? frames.value[cursor.value-1] : live.value.history.at(-2)) : undefined
-  const result=announceStep(history,at,prefs.value.voice,prior)
+  const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined)
   if (!result?.main || history[at]?.end==='checkmate') return
   notice.value=result
   noticeTimer=window.setTimeout(hideNotice,1350)
@@ -259,7 +258,7 @@ function requestReset() {
     cancel()
     cancelPendingPlaces()
     silence()
-    trial.value = sandbox(trial.value.history[0]!)
+    trial.value = sandbox(trial.value.history[0]!,trial.value.prior)
   } else if (real.value.end) fresh(clock.value.preset,mine.value==='black')
   else show('restart')
 }
@@ -381,7 +380,6 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
     save()
     if(next.end){trial.value=undefined;show()}
     if(!trial.value){
-      if(prefs.value.sound)playLanding(next.last)
       announce(live.value.history,live.value.history.length-1)
       if(next.end==='checkmate') playing.value=true
       else if(next.end) nextTick(finish)
@@ -431,7 +429,8 @@ function toggleTrial() {
   cancelPendingPlaces()
   silence()
   // 沙盘沿用入口视角，整个推演过程都不能切换执棋方。
-  trial.value = trial.value ? undefined : sandbox(shown.value)
+  const prior=inReplay.value ? frames.value[cursor.value-1] : live.value.history.at(-2)
+  trial.value = trial.value ? undefined : sandbox(shown.value,prior)
 }
 function flip() {
   if (!beforeAction() || playing.value || trial.value || reviewing.value || game.value.end) return
@@ -461,7 +460,6 @@ function stepReplay(delta: -1 | 1) {
   if (!reviewing.value || !frames.value[next]) return
   cursor.value = next
   if (delta === 1) {
-    if(prefs.value.sound)playLanding(frames.value[next]?.last)
     announce(frames.value,next)
   } else {
     silence()
@@ -526,7 +524,6 @@ function handlePoint(at: number) {
     if (prefs.value.sound) playPiece(result === 'selected' ? 'lift' : 'place')
     return
   }
-  if(prefs.value.sound)playLanding(game.value.last)
   announce(session.value.history,steps.value,!!trial.value)
   if (trial.value) return
   completeTurn(clock.value,now.value)

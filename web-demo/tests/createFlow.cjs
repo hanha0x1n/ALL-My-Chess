@@ -14,6 +14,14 @@ async function run(){
     p=await browser.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},isMobile:touch,hasTouch:touch})
     p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));await p.goto(url)
     await p.locator('.tiles').waitFor()
+    await p.evaluate(()=>{
+      window.heard=[]
+      const play=HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play=function(){
+        if(this.src.includes('/voice/'))this.addEventListener('playing',()=>window.heard.push(new URL(this.currentSrc).pathname),{once:true})
+        return play.call(this)
+      }
+    })
   }
   const shot=name=>p.screenshot({path:path.join(out,name+'.png'),fullPage:true})
   const btn=(name,q=p)=>q.getByRole('button',{name,exact:true})
@@ -77,13 +85,15 @@ async function run(){
     await click('翻转');await turn(1);assert.ok(await btn('支招').isEnabled());await click('支招');await p.locator('svg.route').waitFor()
     console.log('OK 纯揭棋人机、暗子还原、换边后红方自动走')
     await p.close()
-    for(const mode of ['custom','camp','finish']){
+    for(const mode of ['custom','camp','finish','rescue']){
       const hidden=mode==='camp'
       await create()
       if(hidden){await click('揭棋')}
-      else if(mode==='finish'){
+      else if(mode==='finish'||mode==='rescue'){
         await click('自定义棋局')
-        await p.locator('textarea').fill('rnbakabnr/9/1c5c1/4C1p2/p1p5p/7C1/P1P1P1P1P/9/9/RNBAKABNR w - - 0 1')
+        await p.locator('textarea').fill(mode==='rescue'
+          ?'rnbakabnr/9/1c7/p1p1p1p1p/5c3/P8/RCP1P1P1P/7C1/9/1NBAKABNR b - - 0 1'
+          :'rnbakabnr/9/1c5c1/4C1p2/p1p5p/7C1/P1P1P1P1P/9/9/RNBAKABNR w - - 0 1')
         await click('导入');await click('使用这个局面')
         await click('使用创造规则');await flag('自由兵卒')
       }else{
@@ -108,6 +118,30 @@ async function run(){
       await click('入座');await click('准备',a);await click('准备')
       await turn(0);await turn(0,a)
       assert.equal(await btn('翻转').count(),0);assert.equal(await btn('支招').count(),0)
+      if(mode==='rescue'){
+        await tap(41);await tap(36)
+        await turn(1,a);await turn(1)
+        await p.waitForTimeout(390)
+        for(const q of [a,p])assert.deepEqual(await q.evaluate(()=>window.heard),[])
+        await tap(45,a);await tap(36,a);await turn(2);await turn(2,a)
+        for(const q of [a,p]){
+          await q.waitForFunction(()=>window.heard.length)
+          assert.deepEqual(await q.evaluate(()=>window.heard),['/voice/take.wav'])
+        }
+        await click('求和',a);await click('同意')
+        await click('本局回放',a);await turn(0,a)
+        await a.evaluate(()=>window.heard=[])
+        await click('下一步',a);await turn(1,a)
+        await click('沙盘',a);await tap(45,a);await tap(36,a)
+        await a.waitForFunction(()=>window.heard.length===1)
+        await click('返回回放',a);await click('下一步',a);await turn(2,a)
+        await a.waitForFunction(()=>window.heard.length===2)
+        assert.deepEqual(await a.evaluate(()=>window.heard),['/voice/take.wav','/voice/take.wav'])
+        assert.deepEqual(await p.evaluate(()=>window.heard),['/voice/take.wav'])
+        console.log('OK 自定义创造房两端实播一致，回放与回放沙盘只在本端单播')
+        await a.close();await p.close()
+        continue
+      }
       if(mode==='finish'){
         await tap(52,a);await tap(49,a)
         await Promise.all([a,p].map(async q=>{
@@ -115,6 +149,7 @@ async function run(){
           assert.equal(await q.locator('video').count(),0)
           await q.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
           assert.match(await q.locator('video').getAttribute('src'),/battery.mp4/)
+          assert.deepEqual(await q.evaluate(()=>window.heard),['/voice/battery.wav'])
         }))
         await shot('custom-room-film')
         console.log('OK 自定义创造房两端同时将死，均先显示绝杀再播放重炮')

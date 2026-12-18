@@ -11,7 +11,7 @@ import { choose, current, sandbox, undo, type Session } from '../session'
 import { moveHints } from '../boardView'
 import { replay } from '../record'
 import { notation } from '../notation'
-import { playPiece,playLanding } from '../pieceSound'
+import { playPiece } from '../pieceSound'
 import { words } from '../tactics'
 import { announceStep, stopVoice, setMusic } from '../matchAudio'
 
@@ -56,7 +56,7 @@ function hint(text:string){
   timer=window.setTimeout(()=>toast.value='',2000)
 }
 // 沙盘的入口和前一手要固定，对手实战走子不会改变模拟中的再将判断。
-let prior:Game|undefined
+let openingPrior:Game|undefined
 function clearCall(){
   stopVoice()
   clearTimeout(timer)
@@ -64,7 +64,7 @@ function clearCall(){
 }
 function showStep(history:Game[],i:number){
   clearCall()
-  const found=announceStep(history,i,props.prefs.voice,trial.value?prior:undefined)
+  const found=announceStep(history,i,props.prefs,trial.value?trial.value.prior:openingPrior)
   if (history[i]?.end!=='checkmate' && found?.main) hint(words[found.main])
 }
 function undoTrial(){
@@ -74,15 +74,14 @@ function undoTrial(){
 }
 function exitTrial(reason=''){
   if (trial.value) clearCall()
-  prior=undefined
   trial.value=undefined
   if (reason) hint(reason)
 }
 function openTrial(){
   if (!allowed.value || game.value.end) return
   clearCall()
-  prior=frames.value[(cursor.value??frames.value.length-1)-1]
-  trial.value=sandbox(frame.value)
+  const prior=frames.value[(cursor.value??frames.value.length-1)-1]??openingPrior
+  trial.value=sandbox(frame.value,prior)
   selected.value=null
 }
 function leaveReplay(){
@@ -91,7 +90,7 @@ function leaveReplay(){
   exitTrial()
 }
 function review(at:number){
-  if (cursor.value!==undefined && props.prefs.sound) {if(at>cursor.value)playLanding(frames.value[at]?.last);else playPiece('undo')}
+  if (cursor.value!==undefined && at<cursor.value && props.prefs.sound) playPiece('undo')
   if (cursor.value!==undefined && at>cursor.value) showStep(frames.value,at)
   else clearCall()
   cursor.value=at
@@ -101,7 +100,6 @@ function pointAt(at:number){
     const state=choose(trial.value,at)
     if (state==='illegal'||state==='long-check') hint(state==='illegal'?'此处不能走':'长将请变招')
     if (state==='moved') showStep(trial.value.history,trial.value.history.length-1)
-    if (props.prefs.sound && state==='moved')playLanding(trial.value.history.at(-1)?.last)
     else if(props.prefs.sound && (state==='selected'||state==='cancelled'))playPiece(state==='selected'?'lift':'place')
     return
   }
@@ -127,14 +125,14 @@ watch(()=>props.room,(r,old)=>{
   const reset=r.round!==old?.round
   if (reset) { leaveReplay();panel.value=undefined }
   if (reset || old.rev!==r.rev) {
-    const opening=r.fen?fromFen(r.fen):replay(r.opening).at(-1)!
-    const history=replay(r.steps,opening)
+    const opening=r.fen?[fromFen(r.fen)]:replay(r.opening)
+    openingPrior=opening.at(-2)
+    const history=replay(r.steps,opening.at(-1)!)
     if (r.game.end) Object.assign(history.at(-1)!,{end:r.game.end,winner:r.game.winner})
     frames.value=history
     if (reset || old.steps.length!==r.steps.length || r.phase!=='playing') selected.value=null
     if (r.game.end && trial.value) exitTrial('实战结束，已退出沙盘')
     if (!reset && r.steps.length===old.steps.length+1 && !trial.value) {
-      if (props.prefs.sound) playLanding(history.at(-1)?.last)
       showStep(history,r.steps.length)
     }
     if (!reset && old.steps.length>r.steps.length && props.prefs.sound) playPiece('undo')

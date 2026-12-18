@@ -115,6 +115,14 @@ function canTakeActor(g:Game,actor:Piece) {
     .some(p=>board.captureInfo(g.pieces,p.at,actor.at) && !forbiddenCheck(g,p.at,actor.at))
 }
 
+// 揭面会把占位编号换成明子编号，合成会生成新编号。追溯本手之前的同方棋子，
+// 避免把已有攻击误当作新形成的闪击、抽子、打死車或双攻。之后移动仍以当前编号为准。
+function origins(before:Game,piece:Piece) {
+  const existing=before.pieces.find(p=>p.id===piece.id)
+  if (existing) return [existing]
+  return before.pieces.filter(p=>p.side===piece.side && (p.id===piece.veilId || piece.sources?.includes(p.id)))
+}
+
 // 每对无根大子只归一类。三者同行或同列且 Z 在外侧是串打，其他有效双攻是捉双。
 function pairCue(g:Game, z:Piece, x:Piece, y:Piece): 'fork'|'skewer'|undefined {
   const pieces=g.pieces
@@ -187,29 +195,31 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
       }
     }
     const targets=g.pieces.filter(p=>p.side===g.turn && major(p))
-    const priorActor=before.pieces.find(p=>p.id===actor.id)??source
+    const priorActors=origins(before,actor)
+    const priorBoard=tacticalBoard(before)
     // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
     if(actor.side===before.turn && action?.op!=='freeze' && action?.op!=='mute' &&
         !canTakeActor(g,actor))for (const [i,x] of targets.entries()) {
       for (const y of targets.slice(i+1)) {
         const cue=pairCue(g,actor,x,y)
-        if (cue && (!priorActor || pairCue(before,priorActor,x,y)!==cue)) hits.add(cue)
+        if (cue && !priorActors.some(old=>pairCue(before,old,x,y)===cue)) hits.add(cue)
       }
     }
     // 闪击只计新出现的单向攻击。解将后恢复的旧攻击线不计。目标或同伴能当场吃掉攻击子，也排除该路。
     const newAttackers=new Set<number>()
     for (const target of targets) {
-      const previousLines=attackers(before.pieces,target.at,before.turn)
+      const existed=before.pieces.some(p=>p.id===target.id)
+      const previousLines=existed ? priorBoard.attackers(before.pieces,target.at,before.turn) : []
       // 闪将时，让开将军线路的兵卒也可以抽子。只按本手新形成的合法威胁判定。
       let pin=false, rookThreat=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
         const info=captureInfo(g.pieces,a.at,target.at)
         if (!info) continue
-        const old=before.pieces.find(p=>p.id===a.id)
-        if (old && before.pieces.some(p=>p.id===target.id) && captureInfo(before.pieces,old.at,target.at)) continue
+        const old=origins(before,a)
+        if (existed && old.some(p=>priorBoard.captureInfo(before.pieces,p.at,target.at))) continue
         if (allowPin && !exposed(g,a) && canWinTarget(g,a,target,info,checking)) pin=true
         if (!check && has(target,'rook') && (!info.replies.length || tradesUp(a,target))) rookThreat=true
-        if (a.kind!=='general' && !previousLines.some(p=>p.id===a.id) &&
+        if (a.kind!=='general' && !old.some(p=>previousLines.includes(p)) &&
             !canTakeActor(g,a)) newAttackers.add(a.id)
       }
       if (pin)

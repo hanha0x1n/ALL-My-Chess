@@ -16,14 +16,14 @@ async function run(){
   const br=await chromium.launch({channel:'msedge',headless:true})
   let p
   const errors=[]
-  const start=async(list,touch,variant=false,swaps,mixed=false)=>{
+  const start=async(list,touch,variant=false,swaps,mixed=false,bot=false)=>{
     if(p)await p.close()
     p=await br.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},isMobile:touch,hasTouch:touch})
     p.setDefaultTimeout(7000)
     p.on('pageerror',e=>errors.push(e.message))
-    await p.addInitScript(({list,variant,swaps,mixed})=>{
-      const launch={setup:{flags:variant?['advisor']:[],veil:variant?'none':mixed?'mixed':'camp',goal:'normal',pairs:[]},preset:0,black:false}
-      const clock={preset:0,startBlack:false,since:null,elapsed:0,spent:list.map(()=>1500)}
+    await p.addInitScript(({list,variant,swaps,mixed,bot})=>{
+      const launch={setup:{flags:variant?['advisor']:[],veil:variant?'none':mixed?'mixed':'camp',goal:'normal',pairs:[]},preset:0,black:bot,level:bot?4:undefined}
+      const clock={preset:0,startBlack:bot,since:null,elapsed:0,spent:list.map(()=>1500)}
       // 用初始位置对调少量底牌，精确复现用户截图，走子仍由页面完成。
       let deal
       if(swaps){
@@ -43,7 +43,7 @@ async function run(){
         if(this.src.includes('/voice/'))this.addEventListener('playing',()=>window.heard.push(new URL(this.currentSrc).pathname),{once:true})
         return play.call(this)
       }
-    },{list,variant,swaps,mixed})
+    },{list,variant,swaps,mixed,bot})
     await p.goto(url)
     await click('继续特殊对局')
     await p.locator('.variant').waitFor()
@@ -124,6 +124,38 @@ async function run(){
     console.log('OK 再将共用单播、沙盘入口追溯同方上一手')
     for(const mode of ['camp','mixed','creation']){
       const variant=mode==='creation'
+      const rescue=[walk(54,45,27),walk(25,43,10),walk(81,54,16),walk(43,41),walk(64,55,25)]
+      const savedLine=variant?rescue.map(s=>walk(s.from,s.to)):rescue
+      await start(savedLine,!variant,variant,variant?undefined:[],mode==='mixed')
+      await step(41,36)
+      assert.equal((await saved()).list.length,6)
+      await p.waitForTimeout(390)
+      assert.equal(await p.locator('.call').count(),0)
+      assert.deepEqual(await p.evaluate(()=>window.heard),[])
+      await shot(mode+'-rescue')
+      await click('沙盘');await step(45,36);await heard('take')
+      assert.equal((await saved()).list.length,6)
+      await click('返回实战');await p.evaluate(()=>window.heard=[])
+      await step(45,36);await heard('take')
+      assert.deepEqual(await p.evaluate(()=>window.heard),['/voice/take.wav'])
+      console.log('OK',mode,'兵可解围不报打死車，沙盘和实战各只播放一次吃')
+      // 同一棋谱交给真实变体 AI 执红，确认无人点击的走子也走单播入口。
+      await start([...savedLine,walk(41,36)],!variant,variant,variant?undefined:[],mode==='mixed',true)
+      await heard('take')
+      const reply=(await saved()).list.at(-1)
+      assert.deepEqual([reply.from,reply.to],[45,36])
+      assert.deepEqual(await p.evaluate(()=>window.heard),['/voice/take.wav'])
+      console.log('OK',mode,'变体 AI 自动走红兵吃炮救俥，单播吃')
+      if(!variant){
+        await start([walk(81,63,16),walk(25,43,7),walk(62,53,31),walk(43,60,undefined,30),walk(53,44),walk(60,67)],
+          true,false,[[25,7]],mode==='mixed')
+        await step(64,55)
+        assert.equal((await saved()).list.length,7)
+        await p.waitForTimeout(390)
+        assert.equal(await p.locator('.call').count(),0)
+        assert.deepEqual(await p.evaluate(()=>window.heard),[])
+        console.log('OK',mode,'揭成明炮不重复计算原有攻击，不报闪击')
+      }
       const before=variant?[walk(64,67),walk(27,36),walk(67,31),walk(35,44),walk(70,52),walk(29,38)]:mate
       await start(before,!variant,variant,variant?undefined:[],mode==='mixed')
       if(variant){

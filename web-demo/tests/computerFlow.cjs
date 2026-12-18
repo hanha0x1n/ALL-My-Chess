@@ -160,8 +160,20 @@ async function run(){
     await click('自定义棋局')
     await p.locator('textarea').fill('rnbakabnr/9/1c5c1/4C1p2/p1p5p/7C1/P1P1P1P1P/9/9/RNBAKABNR w - - 0 1')
     await click('导入');await click('使用这个局面')
-    await click('人机对战');await click('黑方');await click('开始对局')
+    await click('人机对战');await click('黑方')
+    await p.evaluate(()=>{
+      window.voices=[]
+      const play=HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play=function(){
+        if(this.src.includes('/voice/'))this.addEventListener('playing',()=>window.voices.push(new URL(this.currentSrc).pathname),{once:true})
+        return play.call(this)
+      }
+    })
+    await click('开始对局')
     await p.locator('.finale svg').waitFor()
+    await p.waitForFunction(()=>window.voices.length)
+    assert.deepEqual(await p.evaluate(()=>window.voices),['/voice/battery.wav'])
+    console.log('OK 人机执红自动绝杀，单播重炮')
     assert.equal(await p.locator('video').count(),0)
     await p.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
     await shot('ai-film')
