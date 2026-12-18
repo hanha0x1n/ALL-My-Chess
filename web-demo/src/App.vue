@@ -6,6 +6,7 @@ import VariantMatch from './components/VariantMatch.vue'
 import type {Deal} from './veil'
 import {variantReplay,type Launch,type Play} from './variant'
 import FriendLobby from './components/FriendLobby.vue'
+import type {RoomOptions} from './roomProtocol'
 import { fromFen, levels, type Options } from './positionCode'
 import { think, releaseEngine } from './engine'
 import { move } from './game'
@@ -54,18 +55,16 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
-const roomFen=ref<string>()
+const roomOptions=ref<RoomOptions>()
 const variant=ref<Launch>()
-const variantRoom=ref<Launch>()
 const savedVariant=ref<{list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
 const canResume=ref(false)
 const variantKey='xiangqi.variant.v9'
 function refreshVariant(){
-  variant.value=undefined;savedVariant.value=undefined;variantRoom.value=undefined
+  variant.value=undefined;savedVariant.value=undefined;roomOptions.value=undefined
   try{canResume.value=!!localStorage.getItem(variantKey)}catch{canResume.value=false}
 }
-function launchVariant(config:Launch,room:boolean){
-  if(room){variantRoom.value=config;invite();return}
+function launchVariant(config:Launch){
   if(canResume.value&&!window.confirm('开新局将替换保存的特殊对局，继续吗？'))return
   variant.value=config
 }
@@ -80,7 +79,7 @@ function restoreVariant(){
     savedVariant.value=data;variant.value=data.launch
   }catch{warning.value='特殊对局记录无法恢复，可另开新局'}
 }
-function invite(fen?:string){ roomFen.value=fen;friends.value=true }
+function invite(options?:RoomOptions){ roomOptions.value=options;friends.value=true }
 const active = ref(false)
 const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
@@ -559,7 +558,7 @@ function returnToBoard() {
 
 <template>
   <VariantMatch v-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
-  <FriendLobby v-else-if="friends" :variant="variantRoom" :initial-fen="roomFen" :prefs="prefs" @back="friends=false;refreshVariant()" />
+  <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
   <HomeScreen v-else-if="!active" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">

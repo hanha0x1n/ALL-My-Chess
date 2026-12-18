@@ -22,7 +22,9 @@ export class Guest {
   ready = false
   recent = new Set<string>()
   wake?:()=>void
-  constructor(now:number) { this.seen=now }
+  // 旧客户端可联机下普通棋，但在座期间不可切换到它无法还原的特殊棋谱。
+  supportsVariants:boolean
+  constructor(now:number,supportsVariants=true) { this.seen=now;this.supportsVariants=supportsVariants }
 }
 
 export function roomNumber(rooms:Map<string,Room>) {
@@ -48,10 +50,10 @@ export class Room {
   match:Session=createSession()
   messages:RoomView['messages']=[]
   closed=false
-  constructor(password:string, now:number) {
+  constructor(password:string, now:number, supportsVariants=true) {
     requireThat(typeof password==='string' && /^[0-9]{4}$/.test(password),'密码必须为 4 位数字')
     this.password=password
-    this.host=new Guest(now)
+    this.host=new Guest(now,supportsVariants)
     this.players={ red:this.host }
     this.clock.since=null
   }
@@ -64,10 +66,11 @@ export class Room {
     this.seq++
     for (const guest of Object.values(this.players)) guest.wake?.()
   }
-  join(password:string,now:number) {
+  join(password:string,now:number,supportsVariants=true) {
     requireThat(password===this.password,'房间密码错误')
     requireThat(!this.closed && !this.players.black && this.phase==='waiting','房间已满或正在对局')
-    const guest=new Guest(now)
+    requireThat(!this.setup||supportsVariants,'请使用 v9.9.2 或更新的客户端加入特殊对局')
+    const guest=new Guest(now,supportsVariants)
     this.players.black=guest
     this.changed('好友已加入')
     return guest
@@ -156,6 +159,7 @@ export class Room {
         return {from:step.from,to:step.to}
       })
       requireThat(a.fen===undefined || (typeof a.fen==='string' && a.fen.length<=150 && !opening.length),'局面码和起始棋谱请二选一')
+      if(a.setup!==undefined)requireThat(Object.values(this.players).every(p=>p.supportsVariants),'在座客户端版本过旧，升级后才能切换特殊玩法')
       let last,setup:Setup|undefined
       try {
         if(a.setup!==undefined){
@@ -169,7 +173,7 @@ export class Room {
       this.fen=a.fen
       this.opening=opening
       this.clock.preset=a.preset
-      this.reset()
+      this.reset(last)
       this.changed('设置已更新，请双方重新准备')
       return
     }
@@ -255,11 +259,11 @@ export class Room {
     }
     throw new RoomError('未知操作')
   }
-  reset() {
+  reset(initial?:Session['history'][number]) {
     this.clock=newClock(this.clock.preset,false,0)
     this.clock.since=null
     this.clock.fen=this.fen
-    this.match={...createSession(),history:[this.setup?begin(this.setup,this.fen):this.fen?fromFen(this.fen):replay(this.opening).at(-1)!]}
+    this.match={...createSession(),history:[initial??(this.setup?begin(this.setup,this.fen):this.fen?fromFen(this.fen):replay(this.opening).at(-1)!)]}
     for (const player of Object.values(this.players)) player.ready=false
     this.pending=undefined
   }

@@ -9,7 +9,8 @@ import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
 import {clocks,newClock,completeTurn,formatTime,presets,pause,resume,takeBack,mustReturn,type Settings,type Clock} from '../localMatch'
-import {phrases,requests,type Action,type RoomView} from '../roomProtocol'
+import RoomChat from './RoomChat.vue'
+import {requests,type Action,type RoomView} from '../roomProtocol'
 import {playPiece} from '../pieceSound'
 import {announceStep,stopVoice,setMusic} from '../matchAudio'
 import {levels} from '../positionCode'
@@ -34,6 +35,7 @@ const op=ref<Op>('walk'),selected=ref<number|null>(null)
 const notice=ref(''), menu=ref(false), chatting=ref(false), now=ref(Date.now())
 const title=l.setup.veil==='none'?'创造模式':l.setup.veil==='mixed'?'纯揭棋':'阵营揭棋'
 const bot=computed(()=>!props.room&&l.level!==undefined&&mine.value!==real.value.turn)
+const locked=computed(()=>!!props.room&&(!props.connected||!!props.busy))
 const frozen=computed(()=>props.room?props.room.phase==='paused':clock.value.since===null&&!real.value.end)
 const time=computed(()=>clocks(props.room?.clock??clock.value,real.value.turn,now.value+(props.skew??0)))
 const allowed=computed(()=>!!trial.value||(!real.value.end&&!frozen.value&&cursor.value===undefined&&!bot.value&&
@@ -112,14 +114,19 @@ function sound(line:Variant[],at:number,simulated=false){
 }
 watch(()=>props.room,(r,old)=>{
   if(!r||old?.rev===r.rev)return
+  if(r.pending||r.phase!=='playing'){menu.value=false;chatting.value=false}
+  // 申请、拒绝和继续会改变房间版本，但不会改变棋谱。
+  if(old&&old.phase===r.phase&&JSON.stringify(old.plays)===JSON.stringify(r.plays))return
   const frames=variantReplay(l.setup,l.fen,r.plays??[],null)
   if(r.game.end)Object.assign(frames.at(-1)!,{end:r.game.end,winner:r.game.winner})
   if(r.phase==='ended'||r.phase==='paused')trial.value=undefined
   if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames,frames.length-1)
-  else if(!trial.value&&frames.length<history.value.length)silence()
+  else if(!trial.value&&frames.length<history.value.length){
+    silence()
+    if(props.prefs.sound)playPiece('undo')
+  }
   history.value=frames
   if(!trial.value)resetUI()
-  if(r.phase==='ended')menu.value=false
 },{immediate:true})
 // 沙盘历史和正式历史分开。联机不把本地生成的随机结果发给房间。
 function perform(a:Play,automatic=false){
@@ -181,7 +188,8 @@ function simulate(){
   trial.value=[trialStart(shown.value)]
 }
 const undoable=computed(()=>trial.value?trial.value.length>1:!real.value.end&&history.value.length>1&&
-  (l.level===undefined&&!props.room||history.value.slice(0,-1).some(g=>g.turn===mine.value)))
+  (props.room?history.value.length>(real.value.turn===mine.value?2:1):
+    l.level===undefined||history.value.slice(0,-1).some(g=>g.turn===mine.value)))
 function undo(){
   if(!undoable.value)return
   silence();resetUI()
@@ -239,7 +247,10 @@ function leave(){
   else back()
 }
 const visible=ref(!document.hidden)
-function visibility(){visible.value=!document.hidden;tick();save()}
+function visibility(){
+  visible.value=!document.hidden;tick();save()
+  if(visible.value&&props.room)emit('reconnect')
+}
 watch(()=>!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?real.value:null,(g,_,clean)=>{
   if(!g)return
   const ctrl=new AbortController(),started=performance.now()
@@ -253,7 +264,8 @@ watch(()=>!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?
 function deviceBack(e:Event){
   if(e instanceof KeyboardEvent&&e.key!=='Escape')return
   e.preventDefault()
-  if(trial.value)simulate()
+  if(chatting.value)chatting.value=false
+  else if(trial.value)simulate()
   else if(cursor.value!==undefined)cursor.value=undefined
   else menu.value=!menu.value
 }
@@ -275,9 +287,9 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
     </div>
     <section class="desk">
       <div class="line"><h2>{{trial?'沙盘推演':cursor!==undefined?'本局回放':title}}</h2>
-        <button @click="menu=!menu">{{menu?'收起':'菜单'}}</button>
+        <button @click="menu=!menu;chatting=false">{{menu?'收起':'菜单'}}</button>
       </div>
-      <p class="label">我执{{mine==='black'?'黑':'红'}} · {{room?'房间 '+code:launch.level!==undefined?'变体人机 · '+levels[launch.level]:'本机双人'}} · 第 {{stepCount}} 手</p>
+      <p class="label">我执{{mine==='black'?'黑':'红'}} · {{room?'房间 '+code+' · 第 '+room.round+' 局':launch.level!==undefined?'变体人机 · '+levels[launch.level]:'本机双人'}} · 第 {{stepCount}} 手</p>
       <div v-if="cursor===undefined" class="line time">
         <strong class="red">红 {{formatTime(time.red)}}</strong><span>{{frozen?'暂停':formatTime(time.step)}}</span><strong>黑 {{formatTime(time.black)}}</strong>
       </div>
@@ -293,8 +305,8 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
             <button class="red" @click="back(true)">强制退出</button>
           </template>
           <template v-else>
-            <button v-if="!real.end&&!frozen" @click="act?.({type:'ask',kind:'pause'})">请求暂停</button>
-            <button v-if="!real.end" @click="act?.({type:'resign'})">认输</button>
+            <button v-if="!real.end&&!frozen" :disabled="locked||!!room.pending" @click="act?.({type:'ask',kind:'pause'})">请求暂停</button>
+            <button v-if="!real.end" :disabled="locked" @click="act?.({type:'resign'})">认输</button>
             <button @click="back()">返回首页</button>
           </template>
         </div>
@@ -321,36 +333,37 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
         </div>
         <div v-else-if="real.end" class="buttons">
           <button @click="silence();cursor=0">本局回放</button>
-          <button v-if="room" @click="act?.({type:'rematch'})">{{room.ready.includes(room.side)?'取消准备':'换边再来'}}</button>
-          <button v-else @click="restart">再来一局</button><button @click="leave">{{room?'离开房间':'返回首页'}}</button>
+          <button v-if="room" :disabled="locked" @click="act?.({type:'rematch'})">{{room.ready.includes(room.side)?'取消准备':'换边再来'}}</button>
+          <button v-else @click="restart">再来一局</button><button :disabled="locked" @click="leave">{{room?'离开房间':'返回首页'}}</button>
         </div>
-        <button class="primary" v-else-if="frozen" @click="room?act?.({type:'resume'}):pauseLocal()">继续对局</button>
+        <button class="primary" v-else-if="frozen" :disabled="locked" @click="room?act?.({type:'resume'}):pauseLocal()">继续对局</button>
         <div v-else class="buttons">
           <button :disabled="!presets[launch.preset]!.sandbox" @click="simulate">沙盘</button>
-          <button :disabled="!undoable||!!room?.pending" @click="undo">{{room?'请求悔棋':'悔棋'}}</button>
+          <button :disabled="locked||!undoable||!!room?.pending" @click="undo">{{room?'请求悔棋':'悔棋'}}</button>
           <template v-if="!room">
             <button :disabled="shown.turn!==mine" @click="suggest">支招</button><button @click="swap">翻转</button><button @click="restart">重来</button>
           </template>
           <template v-else>
-            <button @click="chatting=!chatting">对话</button><button :disabled="!!room.pending" @click="act?.({type:'ask',kind:'draw'})">求和</button>
+            <button @click="chatting=!chatting">对话</button><button :disabled="locked||!!room.pending" @click="act?.({type:'ask',kind:'draw'})">求和</button>
           </template>
         </div>
-        <div class="buttons" v-if="room&&chatting"><button v-for="text in phrases" :key="text" @click="act?.({type:'chat',text});chatting=false">{{text}}</button></div>
-        <p v-if="room?.messages.length">{{labels[room.messages.at(-1)!.side]}} · {{room.messages.at(-1)!.text}}</p>
+        <RoomChat v-if="room&&chatting&&act" :messages="room.messages" :act="act" :locked="locked" @close="chatting=false"/>
+        <p v-else-if="room?.messages.length" class="message">{{labels[room.messages.at(-1)!.side]}} · {{room.messages.at(-1)!.text}}</p>
       </template>
       <div v-if="room?.pending" class="buttons">
         <span>{{labels[room.pending.side]}}请求{{requests[room.pending.kind]}}</span>
         <template v-if="room.pending.side!==mine">
-          <button @click="act?.({type:'answer',agree:false})">拒绝</button><button @click="act?.({type:'answer',agree:true})">同意</button>
+          <button :disabled="locked" @click="act?.({type:'answer',agree:false})">拒绝</button><button :disabled="locked" @click="act?.({type:'answer',agree:true})">同意</button>
         </template>
       </div>
-      <p v-if="room">{{room.opponent==='offline'?'好友离线 · ':''}}{{room.note}}</p>
-      <button v-if="room&&!connected" @click="emit('reconnect')">重新连接</button>
+      <p v-if="room">{{connected?(room.opponent==='offline'?'好友离线':'好友在线'):'连接中断'}} · {{presets[launch.preset]!.name}}{{room.note?' · '+room.note:''}}</p>
+      <button v-if="room&&!connected" :disabled="busy" @click="emit('reconnect')">重新连接</button>
       <p v-if="error" class="red">{{error}}</p>
     </section>
   </div>
 </template>
 <style scoped>
+.message{overflow-wrap:anywhere}
 .variant{display:grid;width:min(96vw,1130px);grid-template-columns:minmax(0,1.35fr) minmax(330px,1fr);gap:5%;align-items:center}
 .boardbox{position:relative;width:min(100%,calc(var(--room)*.85));justify-self:center}
 .simulation .boardbox{outline:4px solid #328abf;border-radius:14px}

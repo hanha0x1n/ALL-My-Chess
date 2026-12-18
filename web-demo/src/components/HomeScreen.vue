@@ -5,8 +5,11 @@ import PositionEditor from './PositionEditor.vue'
 import {levels,type Options} from '../positionCode'
 import {presets} from '../localMatch'
 import {begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
-defineProps<{summaryText:string;warning:string;resumeSpecial:boolean}>()
-const emit=defineEmits<{start:[number,boolean,Options];resume:[];settings:[];friends:[fen?:string];special:[value:Launch,room:boolean];restore:[]}>()
+import type {RoomOptions} from '../roomProtocol'
+import type {Setup} from '../variant'
+const props=defineProps<{summaryText?:string;warning?:string;resumeSpecial?:boolean
+  roomEditor?:{mode:'create'|'custom';setup:Setup;fen?:string}}>()
+const emit=defineEmits<{start:[number,boolean,Options];resume:[];settings:[];friends:[options?:RoomOptions];special:[value:Launch];closeEditor:[];applyEditor:[setup:Setup,fen?:string];restore:[]}>()
 const tiles=[
  ['online','联机对战','与好友同桌','M4 4h16v16H4z M4 12h16 M12 4v16 M7 7l2 2 M15 15l2 2'],
  ['ai','人机对战','五档棋力','M5 7h14l2 4v8H3v-8z M12 7V3 M10 3h4 M8 12v2 M16 12v2 M9 17h6'],
@@ -18,6 +21,12 @@ const tiles=[
 const page=ref('home'), source=ref(''),editing=ref(false),tab=ref(0)
 const setup=ref(blank()),fen=ref<string>(),player=ref('ai'),preset=ref(0),level=ref(1),black=ref(false),error=ref('')
 
+// 房间复用原来的摆棋和规则页。副本只在确认时传回，取消不改候场中的对局。
+if(props.roomEditor){
+  const e=props.roomEditor
+  setup.value=validateSetup(e.setup);fen.value=e.fen
+  source.value=page.value=e.mode;editing.value=e.mode==='custom'
+}
 const activeGroup=computed(()=>groups[tab.value]!)
 const configKey='xiangqi.creation.rules'
 const title=computed(()=>tiles.find(t=>t[0]===source.value)?.[1])
@@ -31,6 +40,7 @@ function choose(k:string){
   if(k==='create')page.value='create'
 }
 function back(){
+  if(props.roomEditor&&(!editing.value||source.value==='custom'))return emit('closeEditor')
   error.value=''
   if(editing.value){editing.value=false;if(!fen.value&&source.value==='custom')page.value='home';return}
   if(page.value==='play'&&['create','hidden'].includes(source.value)){page.value=source.value;return}
@@ -44,6 +54,11 @@ onMounted(()=>{window.addEventListener('chess-back',escape);window.addEventListe
 onUnmounted(()=>{window.removeEventListener('chess-back',escape);window.removeEventListener('keydown',escape)})
 function apply(text:string,pairs:{from:number;to:number}[]){
   fen.value=text;setup.value.pairs=pairs;editing.value=false;error.value=''
+  if(props.roomEditor&&source.value==='custom')applyRoom()
+}
+function applyRoom(){
+  if(!validate())return
+  emit('applyEditor',validateSetup(setup.value),fen.value)
 }
 function toggle(k:Flag){
   const list=setup.value.flags
@@ -74,11 +89,12 @@ function config(save:boolean){
 }
 function go(){
   if(!validate())return
-  const room=player.value==='room'
+  if(player.value==='room')return emit('friends',{preset:preset.value,fen:fen.value,
+    setup:special(setup.value)?validateSetup(setup.value):undefined})
   const difficulty=player.value==='ai'?level.value:undefined
   if(special(setup.value)){
-    emit('special',{setup:validateSetup(setup.value),fen:fen.value,preset:preset.value,black:black.value,level:difficulty},room)
-  }else if(room)emit('friends',fen.value)
+    emit('special',{setup:validateSetup(setup.value),fen:fen.value,preset:preset.value,black:black.value,level:difficulty})
+  }
   else emit('start',preset.value,black.value,{fen:fen.value,difficulty})
 }
 </script>
@@ -107,7 +123,7 @@ function go(){
         </div>
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
-        <p class="edition">中国象棋　/　v9.9.6</p>
+        <p class="edition">中国象棋　/　v9.10</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
@@ -138,17 +154,18 @@ function go(){
             <p>{{special(setup)?'变体人机 · 本地试验':'皮卡鱼 · 本地计算'}}</p>
             <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
           </template>
-          <template v-if="player!=='room'||special(setup)">
+          <div>
             <p>对局时限</p>
             <div class="choices"><button v-for="(rule,i) of presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{rule.name}}<small>{{rule.minutes}} 分 · {{rule.seconds}} 秒</small></button></div>
             <p>首手 {{presets[preset]!.opening}} 秒 · {{presets[preset]!.sandbox?'实战可用沙盘':'仅回放可用沙盘'}}</p>
-          </template>
+          </div>
           <template v-if="player!=='room'">
             <p>下方执子</p>
             <div class="choices"><button :aria-pressed="!black" @click="black=false">红方</button><button :aria-pressed="black" @click="black=true">黑方</button></div>
           </template>
         </template>
-        <button v-if="page!=='play'" class="primary wide" @click="validate()&&(page='play')">选择对手</button>
+        <button v-if="roomEditor" class="primary wide" @click="applyRoom">使用这套规则</button>
+        <button v-else-if="page!=='play'" class="primary wide" @click="validate()&&(page='play')">选择对手</button>
         <button v-else class="primary wide" @click="go">{{player==='room'?'进入房间大厅':(special(setup)?resumeSpecial:summaryText)?'另开新局':'开始对局'}}</button>
       </template>
       <p v-if="warning||error" role="alert">{{error||warning}}</p>

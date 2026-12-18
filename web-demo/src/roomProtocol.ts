@@ -7,10 +7,19 @@ import type { Step } from './rules/movement.ts'
 // 揭棋须走后揭开。旧客户端仍能发起原地翻子，特殊房间要求协议一致。
 export const variantVersion=992
 export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] as const
+// 大厅和各玩法开房使用同一份配置。四位房号、密码与席位不属于棋局配置。
+export type RoomOptions={preset:number;setup?:Setup;fen?:string}
+export function roomMode({setup,fen}:Pick<RoomOptions,'setup'|'fen'>){
+  if(setup?.veil==='camp')return '阵营揭棋'
+  if(setup?.veil==='mixed')return '纯揭棋'
+  if(setup)return fen?'自定义棋局 · 创造模式':'创造模式'
+  return fen?'自定义棋局':'普通象棋'
+}
+
 export type Proposal = 'undo' | 'draw' | 'pause'
 export const requests = { undo:'悔棋', draw:'和棋', pause:'暂停' }
 export type Action =
-  | { type:'configure'; preset:number; opening:Step[]; fen?:string; setup?:Setup }
+  | ({ type:'configure'; opening:Step[] } & RoomOptions)
   | { type:'ready' | 'leave' | 'resume' | 'resign' | 'rematch' }
   | { type:'variant'; play:Play }
   | { type:'move'; from:number; to:number }

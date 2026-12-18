@@ -4,7 +4,7 @@ import {variantVersion} from '../src/roomProtocol.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Room, RoomError, roomNumber } from './match.ts'
 
-export function createRoom() {
+export function createRoom(standalone=false) {
   const rooms=new Map<string,Room>()
   const limits=new Map<string,{until:number; count:number}>()
   const timer=setInterval(()=>{
@@ -32,7 +32,7 @@ export function createRoom() {
       return reply({error:'不接受此来源'},403)
     }
     if (req.method==='OPTIONS') return res.writeHead(204).end()
-    if (req.method==='GET' && path==='status') return reply({service:'xiangqi',version:variantVersion})
+    if (req.method==='GET' && path==='status') return reply({service:'xiangqi',version:variantVersion,roomOptions:true,standalone})
     if (req.method!=='POST' || req.headers['content-type']!=='application/json') return reply({error:'请求格式错误'},400)
     let raw=''
     req.setEncoding('utf8')
@@ -55,15 +55,16 @@ export function createRoom() {
       if (path==='create') {
         if (rooms.size>=100) throw new RoomError('测试服务已满')
         code=roomNumber(rooms)
-        const fresh=new Room(data.password??'',now)
+        const fresh=new Room(data.password??'',now,data.variantVersion===variantVersion)
         if(data.setup!==undefined&&data.variantVersion!==variantVersion)throw new RoomError('请升级至 v9.9.2 后再开特殊房间')
-        if(data.setup!==undefined)fresh.act(fresh.host,'initial',0,{type:'configure',preset:data.preset,opening:[],setup:data.setup,fen:data.fen},now)
+        // 先校验整套选项再公布房号。自定义局面和时限不会短暂退回默认开局。
+        if(data.setup!==undefined||data.fen!==undefined||data.preset!==undefined)
+          fresh.act(fresh.host,'initial',0,{type:'configure',preset:data.preset===undefined?0:data.preset,opening:[],setup:data.setup,fen:data.fen},now)
         rooms.set(code,fresh)
       }
       const room=rooms.get(code)
       if (!room) throw new RoomError('房间号不存在')
-      if (path==='join' && room.setup && data.variantVersion!==variantVersion)throw new RoomError('请使用 v9.9.2 客户端加入特殊对局')
-      const guest=path==='join'?room.join(data.password??'',now):room.host
+      const guest=path==='join'?room.join(data.password??'',now,data.variantVersion===variantVersion):room.host
       return reply({ticket:{code,token:guest.token},view:room.view(guest,now)})
     }
     const room=rooms.get(code)
@@ -76,6 +77,8 @@ export function createRoom() {
       if (room.closed) rooms.delete(code)
       if (data.action.type==='leave') return reply({left:true})
     } else if (path==='watch') {
+      // 重连不带 seq。旧页面的请求可能还在代理处等待，先释放同席位的旧监听。
+      if(data.seq===undefined)player.wake?.()
       if (room.seq===data.seq) {
         if (player.wake) return reply({error:'另一个页面正在接收本局消息'},429)
         await new Promise<void>(resolve=>{

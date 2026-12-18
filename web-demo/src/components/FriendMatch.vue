@@ -6,7 +6,8 @@ import { fromFen } from '../positionCode'
 import ChessBoard from './ChessBoard.vue'
 import { labels, endings, type Game } from '../game'
 import { clocks, formatTime, mustReturn, presets, type Settings } from '../localMatch'
-import { phrases, requests, type RoomView, type Action } from '../roomProtocol'
+import RoomChat from './RoomChat.vue'
+import { requests, type RoomView, type Action } from '../roomProtocol'
 import { choose, current, sandbox, undo, type Session } from '../session'
 import { moveHints } from '../boardView'
 import { replay } from '../record'
@@ -26,7 +27,6 @@ const ended=computed(()=>props.room.phase==='ended')
 const locked=computed(()=>props.busy||!props.connected)
 const ownTurn=computed(()=>props.room.side===props.room.game.turn)
 const panel=ref<'chat'|'resign'|'leave'|'menu'>()
-const input=ref('')
 const toast=ref('')
 const selected=ref<number|null>(null)
 const trial=ref<Session>()
@@ -49,7 +49,6 @@ const record=computed(()=>{
   return prev && step ? '第 '+i+' 手 · '+labels[prev.turn]+notation(prev,step):'初始局面'
 })
 let timer:number
-let chatAudio:HTMLAudioElement|undefined
 function hint(text:string){
   toast.value=text
   clearTimeout(timer)
@@ -117,7 +116,6 @@ function pointAt(at:number){
 async function submit(action:Action){
   if (await props.act(action)) {
     panel.value=undefined
-    input.value=''
   }
 }
 // 仅棋谱变化时重建本机回放。在线状态与聊天更新不会打断选子，也不会重复播报。
@@ -139,15 +137,6 @@ watch(()=>props.room,(r,old)=>{
     if (r.game.end || (r.pending && r.pending.side!==r.side)) panel.value=undefined
     setMusic(props.prefs.music && started.value && !document.hidden)
   }
-  const msg=r.messages.at(-1)
-  if (old && msg && msg.id!==old.messages.at(-1)?.id) {
-    const i=phrases.findIndex(p=>p===msg.text)
-    if (i>=0 && props.prefs.voice && !document.hidden) {
-      chatAudio??=new Audio()
-      chatAudio.src='/voice/chat'+i+'.wav'
-      void chatAudio.play().catch(()=>{})
-    }
-  }
 },{immediate:true})
 watch([allowed,started],()=>{
   if (trial.value && cursor.value===undefined && !allowed.value)
@@ -162,7 +151,7 @@ function back(e:Event){
 }
 function escape(e:KeyboardEvent){ if (e.key==='Escape') back(e) }
 function visibility(){
-  if (document.hidden) { stopVoice();chatAudio?.pause() }
+  if (document.hidden) { stopVoice() }
   else { now.value=Date.now();emit('reconnect') }
   setMusic(props.prefs.music && started.value && !document.hidden)
 }
@@ -176,7 +165,7 @@ onUnmounted(()=>{
   window.removeEventListener('chess-back',back)
   document.removeEventListener('visibilitychange',visibility)
   clearInterval(tick);clearTimeout(timer)
-  stopVoice();chatAudio?.pause();setMusic(false)
+  stopVoice();setMusic(false)
 })
 </script>
 
@@ -193,7 +182,7 @@ onUnmounted(()=>{
     <div class="sheet">
       <div class="line">
         <h2>{{trial?'沙盘推演':cursor!==undefined?'本局回放':'好友对局'}}</h2>
-        <button class="subtle" @click="panel=panel?undefined:'menu'">{{panel?'收起':'菜单'}}</button>
+        <button v-if="panel!=='chat'" class="subtle" @click="panel=panel?undefined:'menu'">{{panel?'收起':'菜单'}}</button>
       </div>
       <div class="line infoRow"><span>{{code}} · 第 {{room.round}} 局 · 我执{{room.side==='red'?'红':'黑'}}</span>
         <button v-if="!connected" @click="emit('reconnect')">断线 · 重连</button>
@@ -233,11 +222,7 @@ onUnmounted(()=>{
         <button @click="panel=undefined">取消</button>
         <button :disabled="locked" @click="submit({type:panel})">{{panel==='resign'?'确认认输':room.host?'确认解散':'确认离开'}}</button>
       </div>
-      <form v-else-if="panel==='chat'" @submit.prevent="submit({type:'chat',text:input})">
-        <div class="log"><p v-for="m in room.messages.slice(-4)" :key="m.id">{{labels[m.side]}} · {{m.text}}</p></div>
-        <div class="actionsRow"><button v-for="p in phrases" :key="p" type="button" :disabled="locked" @click="submit({type:'chat',text:p})">{{p}}</button></div>
-        <div class="line"><input v-model.trim="input" placeholder="给好友留言" maxlength="80"><button class="primary" :disabled="!input||locked">发送</button></div>
-      </form>
+      <RoomChat v-else-if="panel==='chat'" :messages="room.messages" :act="act" :locked="locked" @close="panel=undefined"/>
       <div v-else-if="trial" class="actionsRow">
         <button :disabled="trial.history.length<2" @click="undoTrial">沙盘悔棋</button>
         <button class="primary" @click="exitTrial()">退出沙盘</button>
@@ -284,11 +269,10 @@ h2 {font:bold 30px var(--brush);letter-spacing:.08em}
 button {padding:10px 6px}
 .actionsRow {margin:12px 0 6px;flex-wrap:wrap}
 .actionsRow button {flex:1;white-space:nowrap;font-size:14px}
-.actionsRow p,.chat,.log {font-size:14px;overflow-wrap:anywhere}
+.actionsRow p,.chat {font-size:14px;overflow-wrap:anywhere}
 .actionsRow p {width:100%}
-.chat,.ask,.log {margin-top:12px;padding:8px;background:#e4e8dd;border-radius:6px}
+.chat,.ask {margin-top:12px;padding:8px;background:#e4e8dd;border-radius:6px}
 .log {max-height:7em;overflow:auto}
-input {font:inherit;padding:9px;min-width:0;flex:1;border:1px solid #a2b6a8;border-radius:7px}
 .bubble {position:absolute;top:30%;left:50%;transform:translateX(-50%);padding:6px 16px;border-radius:8px;color:white;background:#164e47e8;pointer-events:none;white-space:nowrap}
 @media(max-width:760px),(orientation:portrait){
  .duel {grid-template-columns:1fr;width:min(94vw,54svh);gap:16px}
