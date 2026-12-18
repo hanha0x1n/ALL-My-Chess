@@ -54,10 +54,10 @@ test('截图中 26 黑馬守住 7 黑車，88 红俥无根，亮灯按各自能�
   strictEqual(threats(blocked,'red').get(7),'opportunity')
 })
 
-test('吃满十子的同一手将死仍然触发绝杀，有合法应将则仅目标获胜',()=>{
+test('吃满十二子的同一手将死仍然触发绝杀，有合法应将则仅目标获胜',()=>{
   for(const [row,end] of [['3nkn3','checkmate'],['3nk4','goal']] as const){
-    const g=begin({...blank(),goal:'ten'},row+'/3Rc4/9/9/4R4/9/9/9/9/4K4 w - - 0 1')
-    g.stats.red.score=9
+    const g=begin({...blank(),goal:'twelve'},row+'/3Rc4/9/9/4R4/9/9/9/9/4K4 w - - 0 1')
+    g.stats.red.score=11
     const next=advance(g,{op:'walk',from:40,to:13})!
     strictEqual(next.checked,true)
     strictEqual(next.winner,'red')

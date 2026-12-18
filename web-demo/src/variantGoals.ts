@@ -4,7 +4,7 @@ import {opposite} from './rules/movement.ts'
 import {hasKind} from './variantMoves.ts'
 import type {Variant} from './variant.ts'
 
-export const goals={normal:'常规胜负',ten:'吃 10 子',rooks:'对方双車全丢',checks:'12 连将'} as const
+export const goals={normal:'常规胜负',twelve:'吃 12 子',army:'对方双車双马全丢',checks:'12 连将'} as const
 export type Goal=keyof typeof goals
 
 // 棋子编号、技能倒计时和累计次数不能把相同的将军局面伪装成新局面。
@@ -14,8 +14,12 @@ export function checkKey(pieces:Piece[]){
 export function progress(g:Variant,side:Side){
   switch(g.rules.goal){
     case 'checks':return g.stats[side].checks.length
-    case 'ten':return g.stats[side].score
-    case 'rooks':return g.grave.filter(p=>p.side!==side&&hasKind(p,'rook')).length
+    case 'twelve':return g.stats[side].score
+    case 'army':{
+      // 一枚車马合成子阵亡时同时损失一車一马。复活会从阵亡表移除成品。
+      const losses=(kind:'rook'|'horse')=>Math.min(2,g.grave.filter(p=>p.side!==side&&hasKind(p,kind)).length)
+      return losses('rook')+losses('horse')
+    }
     default:return 0
   }
 }
@@ -26,8 +30,8 @@ export function goalOutcome(g:Variant):{winner?:Side;reason:string}|undefined{
   const goal=g.rules.goal
   if(goal==='normal')return
   const side=opposite(g.turn)
-  if(goal==='rooks'){
-    const red=progress(g,'red')>=2,black=progress(g,'black')>=2
-    if(red||black)return {winner:red&&black?undefined:red?'red':'black',reason:red&&black?'双方双車全丢':goals.rooks}
-  }else if(progress(g,side)>=(goal==='ten'?10:12))return {winner:side,reason:goals[goal]}
+  if(goal==='army'){
+    const red=progress(g,'red')>=4,black=progress(g,'black')>=4
+    if(red||black)return {winner:red&&black?undefined:red?'red':'black',reason:red&&black?'双方双車双马全丢':goals.army}
+  }else if(progress(g,side)>=12)return {winner:side,reason:goals[goal]}
 }

@@ -8,7 +8,7 @@ import {goals} from '../variantGoals'
 import {combos,begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
 import type {RoomOptions} from '../roomProtocol'
 import type {Setup} from '../variant'
-const props=defineProps<{summaryText?:string;warning?:string;resumeSpecial?:boolean
+const props=defineProps<{timedVariants?:boolean;summaryText?:string;warning?:string;resumeSpecial?:boolean
   roomEditor?:{mode:'create'|'custom';setup:Setup;fen?:string}}>()
 const emit=defineEmits<{start:[number,boolean,Options];resume:[];settings:[];friends:[options?:RoomOptions];special:[value:Launch];closeEditor:[];applyEditor:[setup:Setup,fen?:string];restore:[]}>()
 const tiles=[
@@ -28,6 +28,7 @@ if(props.roomEditor){
   setup.value=validateSetup(e.setup);fen.value=e.fen
   source.value=page.value=e.mode;editing.value=e.mode==='custom'
 }
+const untimed=computed(()=>props.timedVariants===false&&(!!fen.value||special(setup.value)))
 const activeGroup=computed(()=>groups[tab.value]!)
 const configKey='xiangqi.creation.rules'
 const title=computed(()=>tiles.find(t=>t[0]===source.value)?.[1])
@@ -83,7 +84,7 @@ function config(save:boolean){
     }else{
       const data=JSON.parse(localStorage.getItem(configKey)??'null')
       if(!data)throw Error('还没有保存方案')
-      const legacy=['first','three'].includes(data.rules.goal)
+      const legacy=['first','three','ten','rooks'].includes(data.rules.goal)
       if(legacy)data.rules.goal='normal'
       const rules=validateSetup(data.rules)
       begin(rules,data.fen);setup.value=rules;fen.value=data.fen;error.value=legacy?'已载入方案。旧获胜条件已移除，请重新选择。':'已载入方案'
@@ -92,13 +93,13 @@ function config(save:boolean){
 }
 function go(){
   if(!validate())return
-  if(player.value==='room')return emit('friends',{preset:preset.value,fen:fen.value,
+  if(player.value==='room')return emit('friends',{untimed:untimed.value,preset:preset.value,fen:fen.value,
     setup:special(setup.value)?validateSetup(setup.value):undefined})
   const difficulty=player.value==='ai'?level.value:undefined
   if(special(setup.value)){
-    emit('special',{setup:validateSetup(setup.value),fen:fen.value,preset:preset.value,black:black.value,level:difficulty})
+    emit('special',{untimed:untimed.value,setup:validateSetup(setup.value),fen:fen.value,preset:preset.value,black:black.value,level:difficulty})
   }
-  else emit('start',preset.value,black.value,{fen:fen.value,difficulty})
+  else emit('start',preset.value,black.value,{untimed:untimed.value,fen:fen.value,difficulty})
 }
 </script>
 <template>
@@ -126,23 +127,25 @@ function go(){
         </div>
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
-        <p class="edition">中国象棋　/　v9.11</p>
+        <p class="edition">中国象棋　/　v9.12</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
         <template v-if="page==='create'">
           <div class="choices tabs"><button v-for="(g,i) in groups" :key="i" :aria-pressed="tab===i" @click="tab=i">{{g.title}}</button></div>
-          <button v-for="[k,name,help] in activeGroup.items" :key="k" class="flag" role="switch" :aria-checked="setup.flags.includes(k)" @click="toggle(k)">
-            <span>{{name}}<small>{{help}}</small></span><i></i>
-          </button>
-          <p v-if="tab===1">每方每种限用一次。落子后 5 秒内任选一种，超时跳过，双方停表。除净化外不能选将帅。</p>
+          <div v-for="[k,name,help] in activeGroup.items" :key="k" class="flag">
+            <span>{{name}}<small :id="'desc-'+k">{{help}}</small></span>
+            <button type="button" role="switch" :aria-label="name" :aria-describedby="'desc-'+k"
+              :aria-checked="setup.flags.includes(k)" @click="toggle(k)"><i></i></button>
+          </div>
+          <p v-if="tab===1">每方每种限用一次。借马、借車可在走前或走后施放，每手最多用一个技能。{{timedVariants===false?'不限时，手动跳过。':'每次选择限 5 秒，超时跳过。'}}除净化外不能选将帅。</p>
           <p v-if="tab===2">每方最多合成三次。局内占一手，保留第二枚的位置。阵前通过编辑棋局合成，不能留在炮位。</p>
           <p class="goal-title">获胜条件</p>
           <div class="choices goals"><button v-for="(label,k) in goals" :key="k" :aria-pressed="setup.goal===k" @click="setup.goal=k">{{label}}</button></div>
           <p v-if="setup.goal==='checks'">同一方连续 12 手将军。重复的将军局面必须变招，不将军则从头累计。</p>
           <div class="row links"><button class="link" @click="editing=true">编辑棋局</button><button class="link" @click="config(true)">保存方案</button><button class="link" @click="config(false)">读取方案</button><button class="link" @click="setup=blank();fen=undefined;error=''">清空</button></div>
           <p class="chosen">{{fen?'自定义 · ':''}}{{summary(setup)}}</p>
-          <p>实验玩法可能失衡，特殊吃法也会移除己方炮座。局内可强制退出。</p>
+          <p>实验玩法可能失衡。局内可强制退出。</p>
         </template>
         <template v-else-if="page==='hidden'">
           <div class="choices"><button v-for="k in (['camp','mixed'] as const)" :key="k" :aria-pressed="setup.veil===k" @click="setup.veil=k">{{k==='camp'?'阵营揭棋':'纯揭棋'}}</button></div>
@@ -159,7 +162,8 @@ function go(){
             <p>{{special(setup)?'变体人机 · 本地试验':'皮卡鱼 · 本地计算'}}</p>
             <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
           </template>
-          <div>
+          <p v-if="untimed">本局不限时</p>
+          <div v-else>
             <p>对局时限</p>
             <div class="choices"><button v-for="(rule,i) of presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{rule.name}}<small>{{rule.minutes}} 分 · {{rule.seconds}} 秒</small></button></div>
             <p>首手 {{presets[preset]!.opening}} 秒 · {{presets[preset]!.sandbox?'实战可用沙盘':'仅回放可用沙盘'}}</p>
@@ -208,15 +212,17 @@ small{display:block;font:normal 12px/1.5 'Microsoft YaHei',sans-serif;letter-spa
 .edition{text-align:center;letter-spacing:.13em;margin:20px 0 0;font:13px Georgia,serif}
 .wide{width:100%;margin-top:18px;min-height:50px;font-size:17px;color:#fff9e7}
 .choices{margin:9px 0 16px}
+.goals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .choices button{display:block;flex:1;font-size:15px}
 .choices [aria-pressed=true]{background:#deebdd;border-color:#376960;color:#104a41}
 .tabs{margin:18px 0 8px}
 .tabs [aria-pressed=true]{background:var(--ink);color:#fff7e2}
-.flag{width:100%;border:none;border-bottom:1px solid #937f5d42;border-radius:0;justify-content:space-between;text-align:left;background:none;font:bold 16px sans-serif}
+.flag{display:flex;align-items:center;gap:10px;padding:8px 5px;width:100%;border:none;border-bottom:1px solid #937f5d42;border-radius:0;justify-content:space-between;text-align:left;background:none;font:bold 16px sans-serif}
+.flag button{display:flex;align-items:center;flex:none;width:44px;min-height:44px;padding:0;background:none;border:0}
 .flag i{width:36px;height:21px;background:#b8bcb1;border-radius:15px;position:relative;flex:none}
 .flag i:after{content:'';position:absolute;left:3px;top:3px;width:15px;height:15px;background:white;border-radius:50%}
-.flag[aria-checked=true] i{background:#136359}
-.flag[aria-checked=true] i:after{left:18px}
+.flag [aria-checked=true] i{background:#136359}
+.flag [aria-checked=true] i:after{left:18px}
 p{color:#4d655c;font-size:14px;line-height:1.6;margin-top:12px}
 .chosen{background:#eee5cd80;border-left:3px solid #b67538;padding:10px}
 .links .link{padding:5px 0;font-size:14px}

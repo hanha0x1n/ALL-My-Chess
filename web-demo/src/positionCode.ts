@@ -77,4 +77,4 @@ export function fromUci(text:string):Step{
   return {from:point(0),to:point(2)}
 }
 export const levels=['入门','进阶','挑战','高手','大师'] as const
-export type Options={difficulty?:number;fen?:string}
+export type Options={untimed?:boolean;difficulty?:number;fen?:string}

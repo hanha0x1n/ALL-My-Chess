@@ -1,5 +1,5 @@
 // 房间裁判。只有这里能修改正式局面、时钟和席位，网络层只负责收发。
-import { advance, afterSkill, canCast, skillWindow, begin, plays, special, validateSetup, type Variant, type Setup } from '../src/variant.ts'
+import { advance, afterSkill, beforeSkill, openWindow, type SkillWindow, type Cast, begin, plays, special, validateSetup, type Variant, type Setup } from '../src/variant.ts'
 import { randomBytes, randomInt } from 'node:crypto'
 import { current, createSession, undo, type Session } from '../src/session.ts'
 import { labels, move, type Side } from '../src/game.ts'
@@ -41,7 +41,9 @@ export class Room {
   rev=0
   round=1
   phase:RoomView['phase']='waiting'
-  skillUntil?:number
+  window?:SkillWindow
+  prepared?:Cast
+  get skillUntil(){return this.window?.until}
   pending:RoomView['pending']
   note=''
   clock=newClock(0,false,0)
@@ -70,7 +72,7 @@ export class Room {
   join(password:string,now:number,supportsVariants=true) {
     requireThat(password===this.password,'房间密码错误')
     requireThat(!this.closed && !this.players.black && this.phase==='waiting','房间已满或正在对局')
-    requireThat(!this.setup||supportsVariants,'请使用 v9.11 或更新的客户端加入特殊对局')
+    requireThat(!(this.setup||this.clock.untimed)||supportsVariants,'请使用 v9.12 或更新的客户端加入特殊对局')
     const guest=new Guest(now,supportsVariants)
     this.players.black=guest
     this.changed('好友已加入')
@@ -84,6 +86,29 @@ export class Room {
     guest.seen=now
     if (!guest.online) { guest.online=true; this.changed() }
   }
+  // 走后窗口和对方走前窗口可以相邻。不限时时仍有阶段，只是没有截止时间。
+  startTurn(now:number){
+    this.prepared=undefined
+    this.window=this.setup?openWindow(current(this.match) as Variant,'before',now,!!this.clock.untimed):undefined
+    if(this.window)pause(this.clock,now)
+    else resume(this.clock,now)
+  }
+  closeWindow(now:number,choice?:Cast){
+    const phase=this.window!.phase
+    if(choice!==undefined){
+      const g=current(this.match) as Variant
+      const next=phase==='before'?beforeSkill(g,choice):afterSkill(g,choice)
+      requireThat(next,'技能或目标不可用')
+      if(phase==='before')this.prepared=next.prepared
+      else{
+        this.match.history[this.match.history.length-1]=next
+        if(next.end)return this.finish(now)
+      }
+    }
+    this.window=undefined
+    if(phase==='after')this.startTurn(now)
+    else resume(this.clock,now)
+  }
   // 断线不会停钟。定时检查和每次操作前都先结算超时。
   tick(now:number) {
     for (const player of Object.values(this.players)) {
@@ -92,10 +117,10 @@ export class Room {
     if (this.phase!=='playing') return
     const game=current(this.match)
     // 技能窗口由房间计时。长轮询晚醒也只从实际截止时刻开始扣下一方的时间。
-    if(this.skillUntil!==undefined){
-      if(now<this.skillUntil)return
-      resume(this.clock,this.skillUntil)
-      this.skillUntil=undefined
+    while(this.window){
+      const deadline=this.window.until
+      if(deadline===undefined||now<deadline)return
+      this.closeWindow(deadline)
       this.changed('技能时间到，已跳过')
     }
     const expired=clocks(this.clock,game.turn,now).expired
@@ -109,7 +134,7 @@ export class Room {
   finish(now:number) {
     pause(this.clock,now)
     this.pending=undefined
-    this.skillUntil=undefined
+    this.window=undefined;this.prepared=undefined
     this.phase='ended'
   }
   view(guest:Guest,now:number):RoomView {
@@ -121,7 +146,7 @@ export class Room {
     return { setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
-      phase:this.phase, skillUntil:this.skillUntil, pending:this.pending, note:this.note, clock:this.clock,
+      phase:this.phase, skillPhase:this.window?.phase,prepared:this.prepared,skillUntil:this.skillUntil, pending:this.pending, note:this.note, clock:this.clock,
       fen:this.fen, opening:this.opening, steps:this.setup?[]:stepsOf(this.match.history), game:visible, messages:this.messages }
   }
   // 每次指令带唯一编号和发出时看到的版本。网络重试返回现状，旧局上的操作拒绝执行。
@@ -168,7 +193,8 @@ export class Room {
         return {from:step.from,to:step.to}
       })
       requireThat(a.fen===undefined || (typeof a.fen==='string' && a.fen.length<=150 && !opening.length),'局面码和起始棋谱请二选一')
-      if(a.setup!==undefined)requireThat(Object.values(this.players).every(p=>p.supportsVariants),'在座客户端版本过旧，升级后才能切换特殊玩法')
+      requireThat(a.untimed===undefined||typeof a.untimed==='boolean'&&(!a.untimed||!!(a.setup||a.fen)),'普通象棋必须计时')
+      if(a.setup!==undefined||a.untimed)requireThat(Object.values(this.players).every(p=>p.supportsVariants),'在座客户端版本过旧，升级后才能切换特殊玩法')
       let last,setup:Setup|undefined
       try {
         if(a.setup!==undefined){
@@ -181,7 +207,8 @@ export class Room {
       this.setup=setup
       this.fen=a.fen
       this.opening=opening
-      this.clock.preset=a.preset
+      this.clock.untimed=a.untimed||undefined
+      this.clock.preset=a.untimed?0:a.preset
       this.reset(last)
       this.changed('设置已更新，请双方重新准备')
       return
@@ -196,7 +223,7 @@ export class Room {
           this.round++
         }
         this.reset()
-        resume(this.clock,now)
+        this.startTurn(now)
         this.phase='playing'
         this.changed(again?'换边开局':'双方已准备')
       } else {
@@ -216,30 +243,27 @@ export class Room {
     }
     requireThat(this.phase==='playing','对局已暂停')
     const game=current(this.match)
-    if(this.skillUntil!==undefined){
-      requireThat(a.type==='skill'&&side!==game.turn,'请等待本手技能结算')
-      if(a.choice!==undefined){
-        const next=afterSkill(game as Variant,a.choice)
-        requireThat(next,'技能或目标不可用')
-        this.match.history[this.match.history.length-1]=next
-        if(next.end)this.finish(now)
-      }
-      this.skillUntil=undefined
-      if(!current(this.match).end)resume(this.clock,now)
+    if(this.window){
+      const caster=this.window.phase==='before'?game.turn:opposite(game.turn)
+      requireThat(a.type==='skill'&&side===caster,'请等待本手技能结算')
+      this.closeWindow(now,a.choice)
       this.changed(a.choice?'':'已跳过技能')
       return
     }
     if(a.type==='variant'){
       requireThat(this.setup && side===game.turn,'模式不符或还没轮到你')
-      const next=advance(game as Variant,a.play)
+      const board=this.prepared?beforeSkill(game as Variant,this.prepared):game as Variant
+      const next=board&&advance(board,a.play)
       requireThat(next,'该操作不符合房间规则')
       completeTurn(this.clock,now)
       this.match.history.push(next)
       this.pending=undefined
       if(next.end)this.finish(now)
-      else if(this.setup&&canCast(next as Variant)){
-        pause(this.clock,now)
-        this.skillUntil=now+skillWindow
+      else{
+        this.prepared=undefined
+        this.window=openWindow(next,'after',now,!!this.clock.untimed)
+        if(this.window)pause(this.clock,now)
+        else this.startTurn(now)
       }
       this.changed(next.end?'对局结束':'')
       return
@@ -279,6 +303,7 @@ export class Room {
           undo(this.match)
           takeBack(this.clock,now)
         } while (current(this.match).turn!==request.side && this.match.history.length>1)
+        this.startTurn(now)
       }
       this.changed(labels[side]+'同意'+requests[request.kind])
       return
@@ -286,8 +311,8 @@ export class Room {
     throw new RoomError('未知操作')
   }
   reset(initial?:Session['history'][number]) {
-    this.skillUntil=undefined
-    this.clock=newClock(this.clock.preset,false,0)
+    this.window=undefined;this.prepared=undefined
+    this.clock=newClock(this.clock.preset,false,0,this.clock.untimed)
     this.clock.since=null
     this.clock.fen=this.fen
     this.match={...createSession(),history:[initial??(this.setup?begin(this.setup,this.fen):this.fen?fromFen(this.fen):replay(this.opening).at(-1)!)]}

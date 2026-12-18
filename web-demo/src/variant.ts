@@ -21,18 +21,19 @@ export const groups=[
     ['freeHorse','马不蹩腿','马步不再受马腿阻挡，借马也适用'],
     ['freeEye','象不塞眼','斜走两格时可以越过象眼的棋子'],
     ['mortar','迫击炮','隔子吃时炮留在原位，平移照常'],
-    ['eight','八方士','士、仕可向周围八方向走一步，默认不出九宫'],
+    ['eight','八方士','士、仕可向周围八方向走一步，不能出九宫'],
     ['diagonal','长斜象','象、相沿斜线走任意格，可过河，遇子不能穿越'],
     ['step','象直行','象、相额外可向上下左右走一格'],
     ['blast','炮吃炮座','隔子吃时一并吃掉炮座，不能以将帅作炮座']]},
   {title:'技能',icon:'术',items:[
-    ['borrow','借马','选一枚己方子，己方下一手额外获得马步'],
+    ['borrow','借马','走前或走后施放，两回合内可借马步一次，只能走空点，可将军'],
+    ['borrowRook','借車','走前或走后施放，两回合内可借車步一次，只能走空点，可将军'],
     ['freeze','定身','禁止一枚敌子行动三个敌方回合'],
     ['mute','禁吃','一枚敌子三个回合内只能走空点'],
     ['shield','护盾','己方一子三回合内抵挡一次吃子，攻击者退回原位'],
     ['bomb','自爆','五回合后以该子为中心炸毁周围九格，提前阵亡则取消'],
     ['cupid','丘比特之箭','依次点选 A 和 B。A 有三条命，无法吃子，B 阵亡时 A 也阵亡'],
-    ['revive','复活','选一枚己方阵亡子，优先在安全的开局位置复活'],
+    ['revive','复活','尽量在安全位置复活一枚已阵亡棋子，大子复活会被定身'],
     ['clean','净化','移除一枚己方棋子的负面效果，并提供一回合护盾']]},
   {title:'合成',icon:'合',items:[
     ['rh','車马','直线行車，也可以走马步'],
@@ -64,7 +65,7 @@ export function validateSetup(s:Setup):Setup{
 }
 export type Op='walk'|'merge'|'open'
 export type Cast=Step & {op:Skill;id?:number}
-export type Play=Step & {op:Op;skill?:Cast;draw?:number;taken?:number;base?:number}
+export type Play=Step & {op:Op;before?:Cast;skill?:Cast;draw?:number;taken?:number;base?:number}
 type Stats={merges:number;used:Skill[];score:number;checks:string[]}
 export interface Variant extends Game{
   rules:Setup
@@ -74,21 +75,22 @@ export interface Variant extends Game{
   fx:Effect[]
   stats:Record<Side,Stats>
   quiet:number
+  prepared?:Cast // 行棋前选好的技能，仅存在于当前手的临时局面
   action?:Play
   note?:string
   keys:string[]
 }
-export type Launch={setup:Setup;fen?:string;preset:number;black:boolean;level?:number}
+export type Launch={untimed?:boolean;setup:Setup;fen?:string;preset:number;black:boolean;level?:number}
 // 合成只接受两枚原子。落点保留第二枚的原位，记录来源，给成品独立编号。
 function join(g:Variant,a:Piece,b:Piece,pre:boolean){
   const key=combination(a,b)
   if(!key||!g.rules.flags.includes(key)||g.stats[a.side].merges>=3||pre&&b.kind==='cannon')return
   const product:Piece={...b,id:200+(a.side==='black'?10:0)+g.stats[a.side].merges,extra:a.kind,name:combos[key],
-    shield:a.shield??b.shield,bomb:a.bomb??b.bomb,bond:a.bond??b.bond,lives:a.lives??b.lives,sources:[a.id,b.id]}
+    loan:undefined,checkAs:undefined,shield:a.shield??b.shield,bomb:a.bomb??b.bomb,bond:a.bond??b.bond,lives:a.lives??b.lives,sources:[a.id,b.id]}
   return [...g.pieces.filter(p=>p!==a&&p!==b),product]
 }
 function key(g:Variant){
-  const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted,p.shield,p.lives,p.bond,p.bomb,p.borrowed].join(':')).sort()
+  const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted,p.shield,p.lives,p.bond,p.bomb,p.loan?.kind,p.loan?.turns,p.checkAs].join(':')).sort()
   return JSON.stringify([g.turn,pieces,g.stats])
 }
 export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
@@ -127,10 +129,11 @@ export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
 type Resolution='live'|'replay'
 export function previewAction(g:Variant,a:Play){return transition(g,a)}
 function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|undefined{
-  if(g.end||!a||!isPosition(a.from)||!isPosition(a.to)||a.skill!==undefined)return
+  if(g.end||!a||!isPosition(a.from)||!isPosition(a.to)||a.before!==undefined||a.skill!==undefined)return
   const {op,from,to}=a,side=g.turn,enemy=opposite(side),rules=g.rules
   const board=boardOf(g.pieces),p=board[from],target=board[to]
   const action:Play={op,from,to}
+  if(g.prepared)action.before=g.prepared
   const fx:Effect[]=[],dead:Piece[]=[]
   const stats={...g.stats[side]}
   let grave=g.grave,pool=g.pool,pieces:Piece[],note:string,taken:Piece|undefined,base:Piece|undefined
@@ -203,11 +206,15 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     dead.push(q)
     note+=(q===base?' · 炮座':' · ')+(q.side===side?'误伤':'吃')+q.name
   }
-  pieces=resolveEffects(pieces,side,dead,fx)
+  pieces=resolveEffects(pieces,side,dead,fx,op==='walk'?p?.id:undefined)
+  if(g.prepared)note=names[g.prepared.op]+' · '+note
   if(fx.some(e=>e.kind==='burst'))note+=' · 自爆'
   if(fx.some(e=>e.kind==='loss'))note+=' · 殉情'
   const kingLost=dead.some(q=>q.kind==='general')
   if(!kingLost&&checked(pieces,side,rules))return
+  // 应将必须先避开对手借步形成的将军，验完再清除那条临时攻击线。
+  if(pieces.some(q=>q.side===enemy&&q.checkAs))
+    pieces=pieces.map(q=>q.side===enemy&&q.checkAs?{...q,checkAs:undefined}:q)
   const check=!kingLost&&checked(pieces,enemy,rules)
   if(dead.length){
     stats.score+=dead.filter(q=>q.side===enemy&&q.kind!=='general').length
@@ -227,7 +234,7 @@ export function repeatCheck(g:Variant,a:Play){
   return !!n?.checked&&g.stats[g.turn].checks.includes(checkKey(n.pieces))
 }
 
-// 棋盘只枚举行棋和合成。技能必须在合法行动完成之后追加，不能直接替代应将。
+// 棋盘只枚举行棋和合成。行棋前的借步已计入当前棋子的走法。
 export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
   if(g.end)return
   const merging=(!only||only==='merge')&&g.rules.flags.some(k=>Object.hasOwn(combos,k))
@@ -251,8 +258,36 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
 }
 
 export const skillWindow=5000
+export const isLoan=(op:Skill)=>op==='borrow'||op==='borrowRook'
+export type SkillPhase='before'|'after'
+export interface SkillWindow{phase:SkillPhase;until?:number}
+
+// 走前施法不改上手快照，真正落子时才合并到本手。不能借步封死己方唯一的应将。
+export function beforeSkill(g:Variant,a:Cast):Variant|undefined{
+  if(g.end||g.prepared||!a||!isLoan(a.op)||!g.rules.flags.includes(a.op)||
+    !isPosition(a.from)||a.from!==a.to||a.id!==undefined)return
+  const side=g.turn,stats=g.stats[side]
+  if(stats.used.includes(a.op))return
+  const result=cast(g,a,[])
+  if(!result)return
+  const n:Variant={...g,pieces:result.pieces,prepared:{op:a.op,from:a.from,to:a.to},
+    stats:{...g.stats,[side]:{...stats,used:[...stats.used,a.op]}}}
+  carryDeal(g,n)
+  if(!actions(n).next().done)return n
+}
+export function* beforeChoices(g:Variant):Generator<Cast>{
+  if(g.end||g.prepared)return
+  for(const op of ['borrow','borrowRook'] as const){
+    if(!g.rules.flags.includes(op)||g.stats[g.turn].used.includes(op))continue
+    for(const p of g.pieces){
+      if(p.side!==g.turn)continue
+      const choice={op,from:p.at,to:p.at}
+      if(beforeSkill(g,choice))yield choice
+    }
+  }
+}
 export function* casts(g:Variant,only?:Skill):Generator<Cast>{
-  if(g.end||!g.action||g.action.skill)return
+  if(g.end||g.prepared||!g.action||g.action.before||g.action.skill)return
   const side=opposite(g.turn),view={...g,turn:side}
   for(const [op] of groups[1].items){
     if(only&&op!==only||!g.rules.flags.includes(op)||g.stats[side].used.includes(op))continue
@@ -280,10 +315,14 @@ export function* casts(g:Variant,only?:Skill):Generator<Cast>{
   }
 }
 export function canCast(g:Variant){return !casts(g).next().done}
+export function openWindow(g:Variant,phase:SkillPhase,now:number,manual:boolean):SkillWindow|undefined{
+  if(phase==='before'?beforeChoices(g).next().done:!canCast(g))return
+  return {phase,until:manual?undefined:now+skillWindow}
+}
 
 // 基础着法已通过将帅安全、终局和连将核验。技能覆盖同一帧，不能累计第二次将军或多扣一步。
 export function afterSkill(g:Variant,a:Cast):Variant|undefined{
-  if(!g.action||g.action.skill||g.end||!a||!isSkill(a.op)||!g.rules.flags.includes(a.op)||
+  if(!g.action||g.prepared||g.action.before||g.action.skill||g.end||!a||!isSkill(a.op)||!g.rules.flags.includes(a.op)||
     !isPosition(a.from)||!isPosition(a.to)||a.op!=='revive'&&a.id!==undefined)return
   const side=opposite(g.turn),stats=g.stats[side]
   if(stats.used.includes(a.op))return
@@ -329,8 +368,14 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
     return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],fx:[],grave:[],quiet:normal.trail?.length??0}
   }
   if(!replay&&[a.draw,a.taken,a.base].some(x=>x!==undefined))return
+  if(a.before!==undefined){
+    if(!replay||a.skill!==undefined)return
+    const prepared=beforeSkill(g,a.before)
+    if(!prepared)return
+    g=prepared
+  }
   if(a.skill!==undefined&&!replay)return
-  const n=transition(g,{...a,skill:undefined},replay?'replay':'live')
+  const n=transition(g,{...a,before:undefined,skill:undefined},replay?'replay':'live')
   if(!n)return
   carryDeal(g,n)
   settle(n)

@@ -121,7 +121,7 @@ function describe(at: number, piece?: Piece) {
   return point + trace + (piece?.covered ? labels[piece.side]+'暗子，按'+piece.name+'走' : piece ? labels[piece.side] + piece.name : '空位') +
     (piece?.frozen?'，定身剩余'+piece.frozen:'')+(piece?.muted?'，禁吃剩余'+piece.muted:'')+
     (piece?.shield?'，护盾'+piece.shield:'')+(piece?.bomb?'，自爆'+piece.bomb:'')+
-    (piece?.lives?'，剩余生命'+piece.lives:'')+(piece?.borrowed?'，借马':'')+
+    (piece?.lives?'，剩余生命'+piece.lives:'')+(piece?.loan?'，借'+(piece.loan.kind==='horse'?'马':'車')+'剩'+piece.loan.turns+'回合':'')+
     (props.marked?.has(at)?'，可选技能目标':'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
     (props.targets?.get(at) === 'risky' ? '，可走，可能丢子或换亏' :

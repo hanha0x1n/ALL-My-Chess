@@ -186,9 +186,9 @@ onUnmounted(()=>{
       </div>
       <div class="line infoRow"><span>{{code}} · 第 {{room.round}} 局 · 我执{{room.side==='red'?'红':'黑'}}</span>
         <button v-if="!connected" @click="emit('reconnect')">断线 · 重连</button>
-        <span v-else>{{room.opponent==='online'?'好友在线':'好友断线'}} · {{presets[room.clock.preset]?.name}}</span>
+        <span v-else>{{room.opponent==='online'?'好友在线':'好友断线'}} · {{room.clock.untimed?'不限时':presets[room.clock.preset]?.name}}</span>
       </div>
-      <div class="clocks">
+      <div v-if="!room.clock.untimed" class="clocks">
         <span class="red">红方<b>{{formatTime(time.red)}}</b></span>
         <span :class="{red:time.remaining<=10000}">步时<b>{{formatTime(time.step)}}</b></span>
         <span class="black">黑方<b>{{formatTime(time.black)}}</b></span>
@@ -216,7 +216,7 @@ onUnmounted(()=>{
         <button v-if="!ended" @click="panel='resign'">认输</button>
         <button v-else @click="panel='leave'">{{room.host?'解散房间':'离开房间'}}</button>
         <button @click="emit('back')">暂回首页</button>
-        <p v-if="!ended">离开页面后仍计时，可从好友联机重连。</p>
+        <p v-if="!ended">离开页面不会暂停对局，可从好友联机重连。</p>
       </div>
       <div v-else-if="panel==='resign'||panel==='leave'" class="actionsRow">
         <button @click="panel=undefined">取消</button>

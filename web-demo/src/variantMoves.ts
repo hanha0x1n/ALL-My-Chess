@@ -63,11 +63,15 @@ function reach(p:Piece,k:PieceKind,to:number,b:Board,rules:Setup){
 }
 
 // 普通着法返回 -1，炮击返回炮座位置。合成子只有真正隔子吃时才触发炮的效果。
-export function path(p:Piece,to:number,b:Board,s:Setup,horse=false){
+export function path(p:Piece,to:number,b:Board,s:Setup){
   if(!isPosition(to)||p.at===to||p.frozen||(p.muted||p.lives)&&b[to])return
   if(p.covered)return reaches(b,p,to)?-1:undefined
-  if(horse)return reach(p,'horse',to,b,s)?-1:undefined
-  if(p.borrowed&&reach(p,'horse',to,b,s))return -1
+  // 挂着借步的棋子只能走空点，包括原本能吃的点。授予时不凭空产生借步将军。
+  if(p.loan){
+    if(b[to]&&b[to]?.kind!=='general')return
+    if(!b[to]&&reach(p,p.loan.kind,to,b,s))return -1
+  }
+  if(p.checkAs&&b[to]?.kind==='general'&&reach(p,p.checkAs,to,b,s))return -1
   for(const kind of [p.kind,p.extra]){
     if(!kind||!reach(p,kind,to,b,s))continue
     if(kind!=='cannon'||!b[to])return -1

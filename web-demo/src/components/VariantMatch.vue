@@ -5,8 +5,8 @@ import ChessBoard from './ChessBoard.vue'
 import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
-import {chooseCast} from '../variantAI'
-import {canCast,casts,afterSkill,combos,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
+import {chooseCast,chooseBefore} from '../variantAI'
+import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
@@ -20,11 +20,11 @@ import {searchVariant} from '../variantTask'
 import {waitForMove} from '../pace'
 
 const props=defineProps<{launch:Launch;prefs:Settings;room?:RoomView;busy?:boolean;connected?:boolean;skew?:number;error?:string;code?:string
-  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock;deal?:Deal;skillUntil?:number}}>()
+  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock;deal?:Deal;skillPhase?:SkillPhase;skillUntil?:number;prepared?:Cast}}>()
 const emit=defineEmits<{back:[];reconnect:[]}>()
 const storeKey='xiangqi.variant.v9'
 const l=props.launch
-const standardClock=()=>({...newClock(l.preset,l.black,Date.now()),fen:l.fen})
+const standardClock=()=>({...newClock(l.preset,l.black,Date.now(),l.untimed),fen:l.fen})
 const clock=ref(props.saved?.clock??standardClock())
 
 const mine=ref<Side>(props.room?.side??(clock.value.startBlack?'black':'red'))
@@ -32,35 +32,74 @@ const history=shallowRef<Variant[]>(variantReplay(l.setup,l.fen,props.saved?.lis
 const real=computed(()=>history.value.at(-1)!)
 const trial=shallowRef<Variant[]>()
 const cursor=ref<number>()
-const shown=computed(()=>trial.value?.at(-1)??history.value[cursor.value??history.value.length-1]!)
 const op=ref<Op>('walk'),selected=ref<number|null>(null)
 const notice=ref(''), menu=ref(false), chatting=ref(false), now=ref(Date.now())
 const title=l.setup.veil==='none'?'创造模式':l.setup.veil==='mixed'?'纯揭棋':'阵营揭棋'
 const bot=computed(()=>!props.room&&l.level!==undefined&&mine.value!==real.value.turn)
 const locked=computed(()=>!!props.room&&(!props.connected||!!props.busy))
-// 这段时间仍属于刚落子的一方。棋谱里只追加技能参数，不增加手数。
-const localUntil=ref<number>(),trialUntil=ref<number>()
-if(props.saved){
-  const deadline=props.saved.skillUntil
-  // 重载继承同一次倒计时，不能通过刷新换取新的五秒。
-  if(deadline!==undefined&&Number.isFinite(deadline)&&canCast(real.value)){
-    localUntil.value=Math.min(deadline,Date.now()+skillWindow)
-  }else resume(clock.value,Date.now())
-}
-const until=computed(()=>trial.value?trialUntil.value:props.room?props.room.skillUntil:localUntil.value)
-const choosing=computed(()=>until.value!==undefined&&!shown.value.end&&(cursor.value===undefined||!!trial.value))
-const caster=computed(()=>opposite(shown.value.turn))
+// 走前选择只绑定到即将走的这一手。实战、沙盘各自保存选择和阶段，联机只采用房间裁判的结果。
+const localWindow=shallowRef<SkillWindow>(),trialWindow=shallowRef<SkillWindow>()
+const localPre=shallowRef<Cast>(),trialPre=shallowRef<Cast>()
+const untimed=computed(()=>!!(props.room?.clock??clock.value).untimed)
+const currentWindow=computed(()=>trial.value?trialWindow.value:props.room?
+  props.room.skillPhase?{phase:props.room.skillPhase,until:props.room.skillUntil}:undefined:localWindow.value)
+const beforePhase=computed(()=>currentWindow.value?.phase==='before')
+const until=computed(()=>currentWindow.value?.until)
+const liveBoard=computed(()=>{
+  const choice=props.room?props.room.prepared:localPre.value
+  return choice?beforeSkill(real.value,choice)??real.value:real.value
+})
+const shown=computed(()=>{
+  const g=trial.value?.at(-1)
+  if(g)return trialPre.value?beforeSkill(g,trialPre.value)??g:g
+  return cursor.value===undefined?liveBoard.value:history.value[cursor.value]!
+})
+const choosing=computed(()=>!!currentWindow.value&&!shown.value.end&&(cursor.value===undefined||!!trial.value))
+const caster=computed(()=>beforePhase.value?shown.value.turn:opposite(shown.value.turn))
 const canChoose=computed(()=>choosing.value&&(!!trial.value||!props.room||!locked.value&&mine.value===caster.value))
+
+// 进入一方的回合。电脑自动选择，玩家在独立阶段选择。手动模式没有截止时间。
+function startTurn(sim:boolean,at:number){
+  const board=sim?trial.value!.at(-1)!:real.value
+  const pre=sim?trialPre:localPre
+  pre.value=undefined
+  const stage=sim?trialWindow:localWindow
+  stage.value=undefined
+  if(board.end)return
+  if(!sim&&bot.value){
+    pre.value=chooseBefore(board)
+  }else stage.value=openWindow(board,'before',at,untimed.value)
+  if(!sim){
+    if(stage.value)pause(clock.value,at)
+    else resume(clock.value,at)
+  }
+}
+if(!props.room){
+  if(!props.saved)startTurn(false,now.value)
+  else{
+    const {prepared,skillUntil,skillPhase}=props.saved
+    if(prepared&&beforeSkill(real.value,prepared))localPre.value=prepared
+    const phase=skillPhase??(skillUntil!==undefined?'after':undefined)
+    if(!localPre.value&&(phase==='before'||phase==='after')){
+      const stage=openWindow(real.value,phase,now.value,untimed.value)
+      if(stage&&untimed.value)localWindow.value=stage
+      else if(stage&&skillUntil!==undefined&&Number.isFinite(skillUntil))
+        localWindow.value={phase,until:Math.min(skillUntil,now.value+skillWindow)}
+    }
+    if(!localWindow.value)resume(clock.value,now.value)
+  }
+}
 // 更新界面的时钟每 200 毫秒跳一次。第一帧不能因采样偏差多显示一秒。
 const remainingMs=computed(()=>Math.max(0,Math.min(skillWindow,
   (until.value??0)-now.value-(trial.value?0:props.skew??0))))
 const remaining=computed(()=>Math.ceil(remainingMs.value/1000))
 const picked=ref<Skill>()
-const choices=computed(()=>choosing.value&&canChoose.value?[...casts(shown.value)]:[])
+const choices=computed(()=>choosing.value&&canChoose.value?[...(beforePhase.value?beforeChoices(shown.value):casts(shown.value))]:[])
 const skillTargets=computed(()=>choices.value.filter(a=>a.op===picked.value))
 const prompt=computed(()=>{
   if(!canChoose.value)return '等待'+labels[caster.value]+'选择技能'
-  if(!picked.value)return '可用一个技能，超时自动跳过'
+  if(!picked.value)return beforePhase.value?'可先借步，使用后走完不能再施法':untimed.value?'任选一个技能，或点跳过':'可用一个技能，超时自动跳过'
+  if(isLoan(picked.value))return '选择己方子，两回合内可走空点一次，可将军'
   if(picked.value==='cupid')return selected.value===null?'先选 A，获得三条命并失去吃子能力':'再选 B，B 阵亡时 A 殉情'
   if(picked.value==='revive')return '点选阵亡棋子，自动选择安全位置'
   if(picked.value==='freeze'||picked.value==='mute')return '点选一枚敌方非将帅棋子'
@@ -73,26 +112,32 @@ function chooseSkill(k:Skill){
 function finishSkill(choice?:Cast){
   const sim=!!trial.value
   if(!canChoose.value)return
-  const current=Date.now()
-  if(current+(sim?0:props.skew??0)>=until.value!)choice=undefined
+  const current=Date.now(),deadline=until.value
+  if(deadline!==undefined&&current+(sim?0:props.skew??0)>=deadline)choice=undefined
   if(!sim&&props.room){
     void props.act?.({type:'skill',choice})
     return
   }
+  const at=Math.min(current,deadline??current)
   const game=shown.value
-  const next=choice?afterSkill(game,choice):game
-  if(!next)return say('此技能会使己方受将或造成重复将军，请换目标')
-  const historyLine=sim?trial.value!:history.value
-  const line=[...historyLine.slice(0,-1),next]
-  if(sim){trial.value=line;trialUntil.value=undefined}
-  else{
-    history.value=line
-    if(!next.end)resume(clock.value,Math.min(current,localUntil.value!))
-    localUntil.value=undefined
-    save()
+  const stage=sim?trialWindow:localWindow
+  if(beforePhase.value){
+    if(choice&&!beforeSkill(game,choice))return say('该目标不可用，请换一个棋子')
+    const pending=sim?trialPre:localPre
+    pending.value=choice
+    stage.value=undefined
+    if(!sim)resume(clock.value,at)
+  }else{
+    const next=choice?afterSkill(game,choice):game
+    if(!next)return say('此技能会使己方受将或造成重复将军，请换目标')
+    const line=[...(sim?trial.value!:history.value).slice(0,-1),next]
+    if(sim)trial.value=line
+    else history.value=line
+    startTurn(sim,at)
+    if(choice&&next.checked&&!game.checked||next.end==='checkmate')sound(line,line.length-1,sim)
   }
   resetUI()
-  if(choice&&next.checked&&!game.checked||next.end==='checkmate')sound(line,line.length-1,sim)
+  if(!sim)save()
 }
 function pickSquare(at:number){
   if(!picked.value)return say('先选择技能，或点跳过')
@@ -105,11 +150,12 @@ function pickSquare(at:number){
   if(!target||target.op==='revive')return say('请点选有效目标')
   finishSkill(target)
 }
-const frozen=computed(()=>props.room?props.room.phase==='paused':clock.value.since===null&&!real.value.end&&!localUntil.value)
+const frozen=computed(()=>props.room?props.room.phase==='paused':clock.value.since===null&&!real.value.end&&!localWindow.value)
 const time=computed(()=>clocks(props.room?.clock??clock.value,real.value.turn,now.value+(props.skew??0)))
 const allowed=computed(()=>choosing.value?canChoose.value:!!trial.value||(!real.value.end&&!frozen.value&&cursor.value===undefined&&!bot.value&&
   (!props.room||props.connected&&!props.busy&&props.room.phase==='playing'&&real.value.turn===mine.value)))
 const skillList=groups[1].items.filter(([k])=>l.setup.flags.includes(k))
+const availableList=computed(()=>beforePhase.value?skillList.filter(([k])=>isLoan(k)):skillList)
 const canMerge=l.setup.flags.some(k=>Object.hasOwn(combos,k))
 const targets=computed(()=>choosing.value?undefined:props.prefs.legal&&selected.value!==null?
   variantHints(shown.value,op.value,selected.value):undefined)
@@ -124,6 +170,9 @@ const help=computed(()=>{
   if(cursor.value!==undefined&&!trial.value)return shown.value.note??'初始局面'
   if(op.value==='merge')return selected.value===null?'选第一枚棋子，再选保留位置的第二枚':'选择保留位置的另一枚棋子'
   if(!trial.value&&bot.value)return '变体人机 · '+levels[l.level!]+' · 思考中…'
+  const loan=shown.value.pieces.find(q=>q.at===selected.value)?.loan
+  if(loan)return '借'+(loan.kind==='horse'?'马':'車')+' · 仅走空点，可将军 · 剩 '+loan.turns+' 回合'
+  if(shown.value.prepared)return '已施放'+names[shown.value.prepared.op]+'，请选择棋子行棋'
   if(shown.value.checked)return '将军，请先应将'
   return shown.value.note??(shown.value.pool.length?'点暗子按原位走，落子后揭开':'点选己方棋子开始')
 })
@@ -136,7 +185,7 @@ function save(){
   if(props.room)return
   try{
     if(real.value.end)localStorage.removeItem(storeKey)
-    else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,skillUntil:localUntil.value,list:plays(history.value),deal:dealOf(real.value)}))
+    else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,skillPhase:localWindow.value?.phase,skillUntil:localWindow.value?.until,prepared:localPre.value,list:plays(history.value),deal:dealOf(real.value)}))
   }catch{say('无法保存本局，请检查本机存储')}
 }
 function back(force=false){
@@ -146,23 +195,27 @@ function back(force=false){
   }
   emit('back')
 }
+function clearTrial(){
+  trialWindow.value=undefined;trialPre.value=undefined;trial.value=undefined
+}
 function conclude(end:'step-time'|'game-time'|'resign'|'agreement'){
   const g=real.value
   if(g.end||props.room)return
   pause(clock.value,Date.now());silence()
   const loser=end==='resign'&&l.level!==undefined?mine.value:g.turn
   history.value=[...history.value.slice(0,-1),{...g,end,winner:end==='agreement'?undefined:opposite(loser)}]
-  trialUntil.value=undefined;trial.value=undefined;menu.value=false;resetUI();save()
+  clearTrial();menu.value=false;resetUI();save()
 }
 function tick(){
   now.value=Date.now()
-  if(until.value!==undefined&&(!props.room||trial.value)&&now.value>=until.value)finishSkill()
-  if(real.value.end||localUntil.value)return
+  // 页面挂起时可能连续错过走后、走前两个窗口，各按原截止时刻结算。
+  for(let i=0;i<2&&(!props.room||trial.value)&&until.value!==undefined&&now.value>=until.value;i++)finishSkill()
+  if(real.value.end||localWindow.value)return
   if(frozen.value)return
   const t=time.value
   if(!props.room&&t.expired)return conclude(t.expired)
   if(trial.value&&mustReturn(real.value.turn,mine.value,t.remaining)){
-    trialUntil.value=undefined;trial.value=undefined;resetUI();say('实战剩余不足 10 秒，已退出沙盘')
+    clearTrial();resetUI();say('实战剩余不足 10 秒，已退出沙盘')
   }
 }
 // 保留沙盘入口之前的一手。再将比较同一方上次落子，不能随实战的远端更新而改变。
@@ -185,12 +238,13 @@ watch(()=>props.room,(r,old)=>{
   if(!r||old?.rev===r.rev)return
   if(r.pending||r.phase!=='playing'){menu.value=false;chatting.value=false}
   // 申请、拒绝和继续会改变房间版本，但不会改变棋谱。
-  if(old&&old.phase===r.phase&&old.skillUntil===r.skillUntil&&JSON.stringify(old.plays)===JSON.stringify(r.plays))return
+  if(old&&old.phase===r.phase&&old.skillPhase===r.skillPhase&&old.skillUntil===r.skillUntil&&JSON.stringify(old.plays)===JSON.stringify(r.plays))return
   const frames=variantReplay(l.setup,l.fen,r.plays??[],null)
   if(r.game.end)Object.assign(frames.at(-1)!,{end:r.game.end,winner:r.game.winner})
-  if(r.phase==='ended'||r.phase==='paused'){trial.value=undefined;trialUntil.value=undefined}
-  if(r.skillUntil!==undefined&&!trial.value){menu.value=false;chatting.value=false}
-  if(old&&old.skillUntil&&frames.length===history.value.length&&!trial.value&&
+  if(r.phase==='ended'||r.phase==='paused'){clearTrial()}
+  if(r.skillPhase==='before'&&r.game.turn===mine.value&&trial.value){clearTrial();say('轮到己方选择技能，已返回实战')}
+  if(r.skillPhase&&!trial.value){menu.value=false;chatting.value=false}
+  if(old?.skillPhase==='after'&&frames.length===history.value.length&&!trial.value&&
     (r.game.end==='checkmate'||r.game.checked&&!old.game.checked))sound(frames,frames.length-1)
   else if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames,frames.length-1)
   else if(!trial.value&&frames.length<history.value.length){
@@ -203,9 +257,9 @@ watch(()=>props.room,(r,old)=>{
 // 沙盘历史和正式历史分开。联机不把本地生成的随机结果发给房间。
 function perform(a:Play,automatic=false){
   const simulated=!automatic&&!!trial.value
-  const before=simulated?shown.value:real.value
+  const before=simulated?shown.value:liveBoard.value
   tick()
-  if(simulated&&!trial.value||!simulated&&(real.value!==before||real.value.end||frozen.value))return
+  if(simulated&&!trial.value||!simulated&&(liveBoard.value!==before||real.value.end||frozen.value||localWindow.value))return
   if(repeatCheck(before,a))return say('长将请变招，本次将军局面已经出现过')
   if(!simulated&&props.room){
     if(allowed.value){resetUI();void props.act?.({type:'variant',play:a})}
@@ -213,22 +267,26 @@ function perform(a:Play,automatic=false){
   }
   let next=advance(before,a)
   if(!next){say('此操作不可用，请检查限制、落点与将帅安全');return}
-  const windowOpen=canCast(next)
-  if(automatic&&windowOpen){
+  const stage=simulated?trialWindow:localWindow
+  const pre=simulated?trialPre:localPre
+  pre.value=undefined
+  if(automatic&&canCast(next)){
     const choice=chooseCast(next)
     if(choice)next=afterSkill(next,choice)??next
   }
-  if(simulated){
-    trial.value=[...trial.value!,next]
-    if(windowOpen)trialUntil.value=Date.now()+skillWindow
-  }
+  if(simulated)trial.value=[...trial.value!,next]
   else{
     history.value=[...history.value,next]
     completeTurn(clock.value,now.value)
-    if(windowOpen&&!automatic){
-      pause(clock.value,now.value);localUntil.value=Date.now()+skillWindow
-    }
-    if(next.end){pause(clock.value,now.value);trialUntil.value=undefined;trial.value=undefined;menu.value=false}
+  }
+  stage.value=automatic?undefined:openWindow(next,'after',now.value,untimed.value)
+  if(stage.value){
+    if(!simulated)pause(clock.value,now.value)
+  }else startTurn(simulated,now.value)
+  if(!simulated){
+    if(next.end){pause(clock.value,now.value);clearTrial();menu.value=false}
+    if(stage.value)menu.value=false
+    if(automatic&&trial.value&&localWindow.value){clearTrial();menu.value=false}
     save()
   }
   if(!automatic||!trial.value){
@@ -262,14 +320,17 @@ function select(at:number){
     selected.value=at;return
   }
   if(selected.value===null)return say('请先选择己方棋子')
+  if(p&&op.value==='walk'&&shown.value.pieces.find(q=>q.at===selected.value)?.loan)
+    return say('借步期间只能走空点，可将军')
   perform({op:op.value,from:selected.value,to:at})
 }
 function simulate(){
   silence();resetUI()
-  if(trial.value){trialUntil.value=undefined;trial.value=undefined;return}
+  if(trial.value){clearTrial();return}
   if(shown.value.end||cursor.value===undefined&&(!presets[l.preset]!.sandbox||mustReturn(real.value.turn,mine.value,time.value.remaining)))return say('当前无法推演')
   prior=history.value[(cursor.value??history.value.length-1)-1]
   trial.value=[trialStart(shown.value)]
+  startTurn(true,Date.now())
 }
 const undoable=computed(()=>trial.value?trial.value.length>1:!real.value.end&&history.value.length>1&&
   (props.room?history.value.length>(real.value.turn===mine.value?2:1):
@@ -277,13 +338,13 @@ const undoable=computed(()=>trial.value?trial.value.length>1:!real.value.end&&hi
 function undo(){
   if(!undoable.value)return
   silence();resetUI()
-  if(trial.value)trial.value=trial.value.slice(0,-1)
+  if(trial.value){trial.value=trial.value.slice(0,-1);startTurn(true,Date.now())}
   else if(props.room){void props.act?.({type:'ask',kind:'undo'});return}
   else{
     do{
       history.value=history.value.slice(0,-1);takeBack(clock.value,Date.now())
     }while(l.level!==undefined&&real.value.turn!==mine.value&&history.value.length>1)
-    save()
+    startTurn(false,Date.now());save()
   }
   if(props.prefs.sound)playPiece('undo')
 }
@@ -293,11 +354,11 @@ function swap(){
 }
 function restart(){
   silence();resetUI();menu.value=false
-  if(trial.value){trial.value=[trial.value[0]!];return}
+  if(trial.value){trial.value=[trial.value[0]!];startTurn(true,Date.now());return}
   if(props.room)return
   cursor.value=undefined
   history.value=[begin(l.setup,l.fen)]
-  clock.value={...standardClock(),startBlack:mine.value==='black'};save()
+  clock.value={...standardClock(),startBlack:mine.value==='black'};startTurn(false,Date.now());save()
 }
 function pauseLocal(){
   if(frozen.value)resume(clock.value,Date.now())
@@ -335,11 +396,11 @@ function visibility(){
   visible.value=!document.hidden;tick();save()
   if(visible.value&&props.room)emit('reconnect')
 }
-watch(()=>!localUntil.value&&!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?real.value:null,(g,_,clean)=>{
+watch(()=>!localWindow.value&&!props.room&&bot.value&&!frozen.value&&visible.value&&!real.value.end?real.value:null,(g,_,clean)=>{
   if(!g)return
   const ctrl=new AbortController(),started=performance.now()
   clean(()=>ctrl.abort())
-  void searchVariant(g,l.level!,ctrl.signal).then(async next=>{
+  void searchVariant(liveBoard.value,l.level!,ctrl.signal).then(async next=>{
     if(!next||ctrl.signal.aborted)return
     await waitForMove(g,started,ctrl.signal,time.value.remaining)
     if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value)perform(next,true)
@@ -374,9 +435,9 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
       <div class="line"><h2>{{trial?'沙盘推演':cursor!==undefined?'本局回放':title}}</h2>
         <button :disabled="choosing" @click="menu=!menu;chatting=false">{{menu?'收起':'菜单'}}</button>
       </div>
-      <p class="label">我执{{mine==='black'?'黑':'红'}} · {{room?'房间 '+code+' · 第 '+room.round+' 局':launch.level!==undefined?'变体人机 · '+levels[launch.level]:'本机双人'}} · 第 {{stepCount}} 手</p>
-      <div v-if="cursor===undefined" class="line time">
-        <strong class="red">红 {{formatTime(time.red)}}</strong><span>{{(room?.skillUntil||localUntil)?'停表':frozen?'暂停':formatTime(time.step)}}</span><strong>黑 {{formatTime(time.black)}}</strong>
+      <p class="label"><template v-if="untimed">不限时 · </template>我执{{mine==='black'?'黑':'红'}} · {{room?'房间 '+code+' · 第 '+room.round+' 局':launch.level!==undefined?'变体人机 · '+levels[launch.level]:'本机双人'}} · 第 {{stepCount}} 手</p>
+      <div v-if="cursor===undefined&&!untimed" class="line time">
+        <strong class="red">红 {{formatTime(time.red)}}</strong><span>{{(room?.skillPhase||localWindow)?'停表':frozen?'暂停':formatTime(time.step)}}</span><strong>黑 {{formatTime(time.black)}}</strong>
       </div>
       <template v-if="menu">
         <p>{{summary(launch.setup)}}</p>
@@ -395,19 +456,19 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
             <button @click="back()">返回首页</button>
           </template>
         </div>
-        <p v-if="room&&!real.end">返回首页会保留席位，实战继续计时。</p>
-        <p v-else-if="!real.end">强制退出会放弃本局。打开菜单时继续计时。</p>
+        <p v-if="room&&!real.end">返回首页会保留席位，计时规则不变。</p>
+        <p v-else-if="!real.end">强制退出会放弃本局。打开菜单不会暂停对局。</p>
       </template>
       <template v-else>
         <div v-if="choosing" class="skills">
           <div class="line">
-            <strong :class="caster">{{labels[caster]}}技能 · {{remaining}} 秒</strong>
+            <strong :class="caster">{{labels[caster]}}{{beforePhase?'走前':'走后'}}技能<template v-if="until!==undefined"> · {{remaining}} 秒</template></strong>
             <button v-if="canChoose" class="primary" @click="finishSkill()">跳过</button>
           </div>
-          <div class="countdown" aria-hidden="true"><i :style="{transform:'scaleX('+remainingMs/skillWindow+')'}"></i></div>
+          <div v-if="until!==undefined" class="countdown" aria-hidden="true"><i :style="{transform:'scaleX('+remainingMs/skillWindow+')'}"></i></div>
           <p>{{prompt}}</p>
-          <div v-if="canChoose" class="options">
-            <button v-for="[k,n] of skillList" :key="k" :class="{long:k==='cupid'}" :disabled="!choices.some(a=>a.op===k)" :aria-pressed="picked===k" @click="chooseSkill(k)">{{n}}</button>
+          <div v-if="canChoose" class="options" :style="{'--columns':availableList.length===9?3:Math.min(availableList.length,4)}">
+            <button v-for="[k,n] of availableList" :key="k" :class="{long:k==='cupid'}" :disabled="!choices.some(a=>a.op===k)" :aria-pressed="picked===k" @click="chooseSkill(k)">{{n}}</button>
           </div>
           <div v-if="picked==='revive'&&canChoose" class="buttons">
             <button v-for="a of skillTargets" :key="a.id" @click="finishSkill(a)">{{shown.grave.find(q=>q.id===a.id)?.name}} → {{a.to}}</button>
@@ -466,7 +527,7 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
 .skills{margin:10px 0;padding:10px;background:#e9eee4;border:1px solid #90a99c;border-radius:10px}
 .skills strong{font-size:18px}
 .skills p{font-size:14px;margin:6px 0 9px}
-.options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.options{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:5px}
 .skills button{font-size:14px;min-height:36px;padding:6px 3px}
 .skills .primary{padding-inline:16px}
 .options .long{font-size:clamp(11px,3.2vw,14px);padding-inline:1px}

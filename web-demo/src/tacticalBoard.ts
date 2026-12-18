@@ -4,7 +4,7 @@ import {tradesUp} from './pieces.ts'
 import {legalMoves,type Game,type Piece,type Side} from './game.ts'
 import {attackers,captureInfo,simulate,opposite,type Position} from './rules/movement.ts'
 import {goalOutcome} from './variantGoals.ts'
-import {casts,afterSkill,path,boardOf,previewAction,actions,type Variant} from './variant.ts'
+import {casts,afterSkill,beforeChoices,beforeSkill,path,boardOf,previewAction,actions,type Variant} from './variant.ts'
 import {isPosition} from './coordinates.ts'
 
 export function tacticalBoard(g:Game){
@@ -61,11 +61,19 @@ export function* defenses(g:Game, first:Piece) {
         yield {from:a.from,to:a.to,after,won}
         // 走完这手还可用一次技能。定身、禁吃、护盾和复活等也可能救下被困的車。
         for(const choice of casts(after)){
-          if(choice.op==='bomb'||choice.op==='borrow')continue
+          if(choice.op==='bomb'||choice.op==='borrow'||choice.op==='borrowRook')continue
           if(choice.op==='cupid'&&choice.from!==first.at)continue
           const saved=afterSkill(after,choice)
           if(saved)yield {from:a.from,to:a.to,after:saved,won:saved.winner===g.turn}
         }
+      }
+    }
+    // 只有受术子能多走出新的空点，例如借車塞住马腿。走前施过法就不能再补走后技能。
+    for(const choice of beforeChoices(view)){
+      const prepared=beforeSkill(view,choice)!
+      for(const a of actions(prepared,'walk',choice.from)){
+        const after=previewAction(prepared,a)
+        if(after)yield {from:a.from,to:a.to,after,won:goalOutcome(after)?.winner===g.turn}
       }
     }
     return

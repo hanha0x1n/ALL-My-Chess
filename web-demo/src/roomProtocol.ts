@@ -1,14 +1,14 @@
 // 网页、APK 与房间服务共用的协议。rev 只管棋局，seq 还包含在线状态与聊天。
-import type { Setup, Play, Cast } from './variant.ts'
+import type { Setup, Play, Cast, SkillPhase } from './variant.ts'
 import type { Game, Side } from './game.ts'
 import type { Clock } from './localMatch.ts'
 import type { Step } from './rules/movement.ts'
 
 // 特殊房间双方使用相同版本，保证五秒技能时限和棋谱格式一致。
-export const variantVersion=9110
+export const variantVersion=9120
 export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] as const
 // 大厅和各玩法开房使用同一份配置。四位房号、密码与席位不属于棋局配置。
-export type RoomOptions={preset:number;setup?:Setup;fen?:string}
+export type RoomOptions={untimed?:boolean;preset:number;setup?:Setup;fen?:string}
 export function roomMode({setup,fen}:Pick<RoomOptions,'setup'|'fen'>){
   if(setup?.veil==='camp')return '阵营揭棋'
   if(setup?.veil==='mixed')return '纯揭棋'
@@ -38,7 +38,9 @@ export interface RoomView {
   opponent:'empty'|'online'|'offline'
   ready:Side[]
   phase:'waiting'|'playing'|'paused'|'ended'
+  skillPhase?:SkillPhase
   skillUntil?:number
+  prepared?:Cast
   pending?:{ side:Side; kind:Proposal }
   note:string
   clock:Clock

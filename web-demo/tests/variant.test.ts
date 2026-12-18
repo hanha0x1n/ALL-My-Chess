@@ -44,7 +44,7 @@ test('出宫仍禁将帅照面和送将，编辑器受规则约束',()=>{
   assert.throws(()=>begin(s,fen.replace('3k5','4k4')))
   assert.throws(()=>begin(blank(),fen.replace('9/4K4','4K4/9')))
 })
-test('借马留到己方下一手，蹩腿、重复施放、定身将帅均被拒绝',()=>{
+test('借马留两次己方行棋机会，重复施放、定身将帅均被拒绝',()=>{
   const g=init('borrow','freeze'),step=run(g,56,47)
   const n=afterSkill(step,{op:'borrow',from:54,to:54})!
   assert.ok(n);assert.equal(n.turn,'black')
@@ -52,7 +52,8 @@ test('借马留到己方下一手，蹩腿、重复施放、定身将帅均被�
   const red=run(n,27,36)
   assert.ok(run(red,54,37))
   const skip=run(red,58,49)
-  assert.ok(!at(skip,54)?.borrowed)
+  assert.equal(at(skip,54)?.loan?.turns,1)
+  assert.ok(!at(run(run(skip,29,38),60,51),54)?.loan)
   assert.ok(!afterSkill(skip,{op:'borrow',from:54,to:54}))
   assert.deepEqual(g.stats.red.used,[])
 })
@@ -88,11 +89,13 @@ test('三类成品可分别使用两种走法',()=>{
     assert.ok(run(g,to,a),k+' '+a);assert.ok(run(g,to,b),k+' '+b)
   }
 })
-test('炮吃炮座计两子，第十子达标后锁定终局',()=>{
-  const start=begin({...blank(),flags:['blast'],goal:'ten'})
+test('炮吃炮座计两子，第十二子达标后锁定终局',()=>{
+  const start=begin({...blank(),flags:['blast'],goal:'twelve'})
   const n=run(start,64,1)
   assert.equal(n.stats.red.score,2);assert.ok(!at(n,19));assert.ok(!n.end)
   start.stats.red.score=8
+  assert.ok(!run(start,64,1).end)
+  start.stats.red.score=10
   const g=run(start,64,1)
   assert.equal(g.end,'goal');assert.equal(g.winner,'red')
   assert.ok(!run(g,27,36))
@@ -148,10 +151,13 @@ test('房间自定义黑先，校验合成和技能，双方看到相同记录',
   const send=(by:typeof a,op:Action)=>r.act(by,String(++n),r.rev,op,100+n)
   send(a,{type:'configure',setup:{...blank(),flags},fen:toFen({...start(),turn:'black'}),opening:[],preset:0})
   for(const p of [a,b])send(p,{type:'ready'})
+  send(b,{type:'skill'})
   send(b,{type:'variant',play:{op:'merge',from:0,to:1}})
   send(b,{type:'skill'})
+  send(a,{type:'skill'})
   send(a,{type:'variant',play:{op:'walk',from:54,to:45}})
   send(a,{type:'skill',choice:{op:'freeze',from:1,to:1}})
+  send(b,{type:'skill'})
   assert.throws(()=>send(b,{type:'variant',play:{op:'walk',from:1,to:10}}))
   assert.deepEqual(r.view(a,200).plays,r.view(b,200).plays)
 })

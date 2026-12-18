@@ -104,7 +104,7 @@ export function useFriendRoom(){
       // 旧服务会忽略玩法字段，创建前先确认支持，防止误开成普通棋局。
       if(config){
         const status=await request('status')
-        if(config.setup && status.version!==variantVersion)throw Error('当前服务不支持特殊玩法，请使用新版房间服务')
+        if((config.setup||config.untimed) && status.version!==variantVersion)throw Error('当前服务不支持特殊玩法，请使用新版房间服务')
         if(!config.setup && !status.roomOptions)throw Error('请使用 v9.10 房间服务，以保留开局和时限')
       }
       const data=await request(type,{code,password,...config,variantVersion})

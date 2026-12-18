@@ -25,9 +25,10 @@ export function cast(g:Variant,a:Cast,fx:Effect[]){
     next={...p,[op==='freeze'?'frozen':'muted']:3}
   }else{
     if(p.side!==side||p.kind==='general'&&op!=='clean')return
-    if(op==='borrow'){
-      if(p.kind==='horse'||p.extra==='horse')return
-      next={...p,borrowed:true}
+    if(op==='borrow'||op==='borrowRook'){
+      const kind=op==='borrow'?'horse':'rook'
+      if(p.kind===kind||p.extra===kind||p.loan)return
+      next={...p,loan:{kind,turns:2}}
     }else if(op==='shield'){
       next={...p,shield:3};fx.push({kind:'shield',at:from})
     }else if(op==='bomb'){
@@ -45,14 +46,17 @@ export function cast(g:Variant,a:Cast,fx:Effect[]){
   return {pieces:g.pieces.map(q=>q===p?next:q),grave,name:p.name}
 }
 const dec=(n:number|undefined)=>n&&n>1?n-1:undefined
-export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[]){
+export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[],moved?:number){
   const bursts:Piece[]=[]
   let pieces=input.map(p=>{
     // 防护按对方的行动计时。定身、禁吃与引信按所属方的后续行动计时。
     if(p.side!==side)return p.shield?{...p,shield:dec(p.shield)}:p
-    if(!p.frozen&&!p.muted&&!p.bomb&&!p.borrowed)return p
+    if(!p.frozen&&!p.muted&&!p.bomb&&!p.loan)return p
     if(p.bomb===1)bursts.push(p)
-    return {...p,frozen:dec(p.frozen),muted:dec(p.muted),bomb:dec(p.bomb),borrowed:undefined}
+    const used=p.id===moved&&!!p.loan
+    const loan=!used&&p.loan&&p.loan.turns>1?{...p.loan,turns:p.loan.turns-1}:undefined
+    return {...p,frozen:dec(p.frozen),muted:dec(p.muted),bomb:dec(p.bomb),loan,
+      checkAs:used?p.loan?.kind:undefined}
   })
   function removeWhen(predicate:(p:Piece)=>boolean){
     pieces=pieces.filter(p=>{

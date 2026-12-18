@@ -19,19 +19,24 @@ const joining=ref(false)
 const expanded=ref(false)
 const code=ref('')
 const password=ref('')
-const draft=ref<RoomOptions>({...props.initial,preset:props.initial?.preset??0})
+// 候场时由房主选定本局时限。入座后两端都采用服务器保存的值。
+function withTiming(options:RoomOptions):RoomOptions{
+  const untimed=!props.prefs.timedVariants&&!!(options.setup||options.fen)
+  return {...options,untimed,preset:untimed?0:options.preset}
+}
+const draft=ref<RoomOptions>(withTiming({...props.initial,preset:props.initial?.preset??0}))
 const editor=ref<{mode:'create'|'custom';setup:Setup;fen?:string}>()
 function editMode(mode:'create'|'custom'){
   const s=draft.value.setup
   editor.value={mode,setup:s?.veil==='none'?validateSetup(s):blank(),fen:draft.value.fen}
 }
 function applyEditor(setup:Setup,fen?:string){
-  draft.value={preset:draft.value.preset,setup:special(setup)?setup:undefined,fen}
+  draft.value=withTiming({preset:draft.value.preset,setup:special(setup)?setup:undefined,fen})
   moves.value='';editor.value=undefined;error.value=''
 }
 function select(options:RoomOptions){
   if(options.setup||options.fen||options.preset===draft.value.preset)moves.value=''
-  draft.value=options
+  draft.value=withTiming(options)
   error.value=''
 }
 const moves=ref('')
@@ -40,8 +45,8 @@ const ready=computed(()=>view.value?.ready.includes(view.value.side))
 const rule=computed(()=>presets[view.value?.clock.preset??0]!)
 const initial=computed(()=>view.value?.opening.map(m=>m.from+'-'+m.to).join(' ')??'')
 // 聊天和在线状态也会刷新 view，只有服务端配置变化才覆盖房主的编辑。
-const applied=computed<RoomOptions>(()=>({preset:view.value?.clock.preset??0,setup:view.value?.setup,fen:view.value?.fen}))
-const signature=(q:RoomOptions)=>JSON.stringify([q.preset,q.setup,q.fen])
+const applied=computed<RoomOptions>(()=>({untimed:!!view.value?.clock.untimed,preset:view.value?.clock.preset??0,setup:view.value?.setup,fen:view.value?.fen}))
+const signature=(q:RoomOptions)=>JSON.stringify([q.preset,q.setup,q.fen,!!q.untimed])
 const dirty=computed(()=>view.value?.host && (moves.value.trim()!==initial.value || signature(draft.value)!==signature(applied.value)))
 function restore(){
   draft.value=applied.value
@@ -97,7 +102,7 @@ onUnmounted(()=>{
 </script>
 
 <template>
-  <HomeScreen v-if="editor" :room-editor="editor" @close-editor="editor=undefined" @apply-editor="applyEditor"/>
+  <HomeScreen v-if="editor" :room-editor="editor" :timed-variants="prefs.timedVariants" @close-editor="editor=undefined" @apply-editor="applyEditor"/>
   <VariantMatch v-else-if="view?.setup && view.phase!=='waiting'" :key="view.round" :launch="{setup:view.setup,fen:view.fen,preset:view.clock.preset,black:view.side==='black'}"
     :room="view" :code="saved?.code" :prefs="prefs" :connected="connected" :busy="busy" :skew="skew" :error="error" :act="act" @reconnect="reconnect" @back="emit('back')"/>
   <FriendMatch v-else-if="view && view.phase!=='waiting'" :room="view" :code="saved?.code??''" :prefs="prefs" :connected="connected"
@@ -124,7 +129,7 @@ onUnmounted(()=>{
           <button class="primary wide" @click="reconnect">重连上局</button>
           <button class="link wide" @click="confirming=true">忘记本机席位</button>
           <div v-if="confirming" class="row">
-            <p>清除后无法找回这个席位，正在进行的对局仍会计时。</p>
+            <p>清除后无法找回这个席位，进行中的对局不会暂停。</p>
             <button @click="confirming=false">取消</button><button @click="forget(); confirming=false">确认清除</button>
           </div>
         </template>
@@ -138,7 +143,7 @@ onUnmounted(()=>{
           <label>房间密码<input v-model="password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="四位数字，可用零开头"></label>
           <button :disabled="busy" class="primary wide">{{joining?'入座':'开一桌'}}</button>
         </form>
-        <p class="tip">临时房间仅在服务运行期间保留。对局断线照常计时，请用原窗口重连。</p>
+        <p class="tip">临时房间仅在服务运行期间保留。限时对局断线照常计时，请用原窗口重连。</p>
       </template>
       <template v-else>
         <div class="statusline">房间号 <strong>{{saved?.code}}</strong>
@@ -150,7 +155,7 @@ onUnmounted(()=>{
             <small>{{view.ready.includes(s)?'已准备':'未准备'}}</small>
           </span>
         </div>
-        <p class="muted">{{roomMode(view)}} · {{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</p>
+        <p class="muted">{{roomMode(view)}} · <template v-if="view.clock.untimed">不限时</template><template v-else>{{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</template></p>
         <p class="muted">{{view.fen?'自定义棋局 · '+labels[view.game.turn]+'先行':initial?'指定开局 · '+initial:view.setup?'红方先行':'标准开局 · 红方先行'}}</p>
         <p v-if="view.setup?.veil==='none'" class="tip">{{summary(view.setup)}}</p>
         <p v-else-if="view.setup" class="tip">{{view.setup.veil==='mixed'?'双方暗子混排':'双方各自混排'}}，按原位行棋，走后揭开。</p>

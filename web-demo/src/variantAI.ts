@@ -3,7 +3,7 @@ import type {Piece} from './pieces.ts'
 import {opposite} from './rules/movement.ts'
 import {exposed} from './tacticalBoard.ts'
 import {goalOutcome} from './variantGoals.ts'
-import { actions, afterSkill,casts,type Cast, previewAction, type Play, type Variant } from './variant.ts'
+import { actions, afterSkill,beforeChoices,casts,type Cast, previewAction, type Play, type Variant } from './variant.ts'
 const values={general:0,rook:90,cannon:46,horse:44,elephant:23,advisor:21,pawn:13}
 function material(g:Variant){
   let total=0
@@ -46,6 +46,14 @@ export function chooseVariant(g:Variant,level:number){
 }
 
 // 先用局面评分挑选着法，落子后再评估技能。只从合法目标中挑选，效果不佳可跳过。
+export function chooseBefore(g:Variant):Cast|undefined{
+  // 优先给不在交火中的兵卒借步，不把原本能吃子的主力锁住。
+  for(const a of beforeChoices(g)){
+    const p=g.pieces.find(q=>q.at===a.from)
+    if(p?.kind==='pawn'&&!p.frozen&&!exposed(g,p))return a
+  }
+}
+
 export function chooseCast(g:Variant):Cast|undefined{
   const choices:{a:Cast;score:number}[]=[]
   const side=opposite(g.turn)
@@ -59,7 +67,7 @@ export function chooseCast(g:Variant):Cast|undefined{
       if(a.op==='freeze'||a.op==='mute')score=worth(p)*(a.op==='freeze'?.74:.51)
       if(a.op==='clean'&&(p.muted||p.frozen||p.lives||p.bomb))score=worth(p)+24
       if(a.op==='shield')score=worth(p)*.32+(exposed(g,p)?45:0)
-      if(a.op==='borrow')score=p.kind==='pawn'?19:11
+      if(a.op==='borrow'||a.op==='borrowRook')score=p.kind==='pawn'?19:11
       if(a.op==='bomb'&&p.kind==='pawn'&&!own.some(q=>q.kind==='general'&&Math.abs(q.at-p.at)<20))score=14
       if(a.op==='cupid'&&p.kind==='pawn'&&own.some(q=>q.at===a.to&&q.kind==='rook'))score=10
     }

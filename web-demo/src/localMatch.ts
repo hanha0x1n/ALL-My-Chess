@@ -19,7 +19,7 @@ const oldPresets = [
   { name:'快棋', minutes:5, seconds:30 },
   { name:'闪电棋', minutes:1, seconds:10 },
 ] as const
-export const settings = { legal:true, lights:true, recent:true, sound:true, voice:true, music:false, jade:false }
+export const settings = { legal:true, lights:true, recent:true, sound:true, voice:true, music:false, jade:false, timedVariants:true }
 export type Settings = typeof settings
 export const saveKey = 'xiangqi.local.v3'
 export const settingsKey = 'xiangqi.preferences.v3'
@@ -47,10 +47,11 @@ export interface Clock extends Options {
   since: number | null
 }
 
-export function newClock(preset: number, startBlack: boolean, now: number): Clock {
-  return { preset, startBlack, spent:[], elapsed:0, since:now }
+export function newClock(preset: number, startBlack: boolean, now: number, untimed=false): Clock {
+  return { ...(untimed?{untimed:true}:{}), preset, startBlack, spent:[], elapsed:0, since:now }
 }
 export function timeUsed(c: Clock, now: number) {
+  if(c.untimed)return 0
   return c.elapsed + (c.since === null ? 0 : Math.max(0,now - c.since))
 }
 export function pause(c: Clock, now: number) {
@@ -83,6 +84,8 @@ function stepLimit(c:Clock, index:number) {
 // 先手方可能为黑方。棋盘朝向仅决定显示，与计时归属无关。
 const firstBlack=(c:Clock)=>c.fen?.trim().split(/\s+/)[1]==='b'
 export function clocks(c: Clock, turn: Side, now: number) {
+  // 保留暂停、悔棋需要的手数和运行状态，无时限对局不产生超时或沙盘强退。
+  if(c.untimed)return {red:0,black:0,step:0,remaining:Infinity,expired:undefined} as const
   const rule = timing(c)
   const left = { red:rule.minutes*60000, black:rule.minutes*60000 }
   c.spent.forEach((ms,i) => { left[(i+Number(firstBlack(c)))%2 ? 'black' : 'red'] -= ms })
@@ -124,6 +127,7 @@ export function restore(raw: string) {
   else delete c.previousOpening
   if (c.difficulty!==undefined && (!Number.isInteger(c.difficulty)||!levels[c.difficulty]))
     throw Error('棋力参数无效')
+  if(c.untimed!==undefined&&(typeof c.untimed!=='boolean'||c.untimed&&!c.fen))throw Error('计时参数无效')
   const initial=c.fen===undefined?undefined:fromFen(c.fen)
   const rule = timing(c)
   const used = [0,0]
@@ -131,7 +135,7 @@ export function restore(raw: string) {
     const cost = c.spent[i]!
     used[i%2] = used[i%2]! + cost
     if (!isPosition(step?.from) || !isPosition(step?.to) || !natural(cost) ||
-        cost >= stepLimit(c,i) || used[i%2]! >= rule.minutes*60000) throw new Error('走子或计时记录错误')
+        (!c.untimed&&(cost >= stepLimit(c,i) || used[i%2]! >= rule.minutes*60000))) throw new Error('走子或计时记录错误')
   }
   const session: Session = { history:replay(steps,initial), selected:null, needsSelection:false }
   if (current(session).end) throw new Error('终局不能续下')

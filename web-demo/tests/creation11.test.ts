@@ -137,13 +137,17 @@ test('复活优先安全开局点并冻结，士象限位，禁止伪造复活�
   const full={...g,pieces:[...g.pieces,...[66,68,76].map((at,i)=>({...rook,id:400+i,at}))]}
   assert.equal(revivalPoint(full,at(g,84)!),undefined)
 })
-test('双車以阵亡记录判定，車马合成不丢車，达标直接跳过技能',()=>{
-  const g=begin({...blank(),goal:'rooks',flags:['rh','shield'],pairs:[{from:0,to:1}]})
+test('双車双马以阵亡记录判定，車马合成不丢車，达标直接跳过技能',()=>{
+  const g=begin({...blank(),goal:'army',flags:['rh','shield'],pairs:[{from:0,to:1}]})
   assert.equal(progress(g,'red'),0)
   g.pieces=g.pieces.filter(p=>p.at!==8)
   g.grave=[opening().find(p=>p.id===8)!]
+  const short=run(g,64,1)
+  assert.equal(progress(short,'red'),3);assert.ok(!short.end)
+  g.pieces=g.pieces.filter(p=>p.at!==7)
+  g.grave.push(opening().find(p=>p.id===7)!)
   const n=run(g,64,1)
-  assert.equal(progress(n,'red'),2);assert.equal(n.winner,'red');assert.ok(!canCast(n))
+  assert.equal(progress(n,'red'),4);assert.equal(n.winner,'red');assert.ok(!canCast(n))
 })
 test('实走连续十二次将军胜出，重复将军点禁走，不将即归零',()=>{
   const s={...blank(),goal:'checks' as const,flags:['general'] as Flag[]}
@@ -188,15 +192,15 @@ test('房间五秒停表、拒绝越权和过期施法，回放与悔棋将技�
   assert.throws(()=>send(red,shield,8100))
 })
 
-test('26 个开关同时启用，四种目标下逐手核对双方技能、棋子身份和回放',()=>{
+test('27 个开关同时启用，四种目标下逐手核对双方技能、棋子身份和回放',()=>{
   const flags=groups.flatMap(g=>g.items.map(([k])=>k))
-  assert.equal(flags.length,26)
+  assert.equal(flags.length,27)
   let seed=911
   function choose<T>(list:T[]){
     seed=(Math.imul(1664525,seed)+1013904223)>>>0
     return list[seed%list.length]!
   }
-  for(const goal of ['normal','ten','rooks','checks'] as const){
+  for(const goal of ['normal','twelve','army','checks'] as const){
     const line=[begin({...blank(),flags,goal})]
     for(let i=0;i<50;i++){
       const g=line.at(-1)!

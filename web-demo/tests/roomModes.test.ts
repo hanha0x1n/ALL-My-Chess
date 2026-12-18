@@ -70,7 +70,7 @@ for(const veil of ['camp','mixed'] as const)test(veil+' 两端仅收到已揭身
 })
 test('黑先、阵前合成和技能在同一房间叠加，换边再战还原开局',()=>{
   const {r,a,b,act,set,ready}=table()
-  set({preset:1,fen:black,setup:{...blank(),flags:['rh','freeze','pawn'],pairs:[{from:81,to:82}],goal:'ten'}})
+  set({preset:1,fen:black,setup:{...blank(),flags:['rh','freeze','pawn'],pairs:[{from:81,to:82}],goal:'twelve'}})
   ready()
   const before=r.view(a,30)
   assert.equal(before.game.pieces.length,31)

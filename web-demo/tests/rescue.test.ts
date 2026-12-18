@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {start,legalMoves,move,type Game} from '../src/game.ts'
 import {opposite} from '../src/rules/movement.ts'
 import {analyse,voiceCue} from '../src/tactics.ts'
-import {actions,afterSkill,advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
+import {actions,afterSkill,beforeSkill,advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
 import {toFen} from '../src/positionCode.ts'
 import {threats} from '../src/boardView.ts'
 import {setup} from './positions.ts'
@@ -48,24 +48,34 @@ for(const veil of ['camp','mixed','none'] as const){
   })
 }
 
-for(const flag of ['freeze','mute','borrow','rh'] as const){
+for(const flag of ['freeze','mute','rh'] as const){
   test('创造技能或合成可解围 '+flag,()=>{
-    // 角車的两条马腿都被堵住。借马时由 4 号黑砲跳到 11 吃傌救車。
+    // 角車两条马腿被堵。走后定身、禁吃或本手合成仍可能救車。
     const layout:Record<number,number>={4:5,0:0,1:1,7:9,17:30}
-    if(flag==='borrow')layout[9]=4
     const fen=toFen(setup(layout))
     const attack:Play={op:'walk',from:30,to:11}
     const plain=begin({...blank(),flags:['advisor']},fen)
     assert.ok(analyse(plain,advance(plain,attack)!,25).hits.includes('trap'))
     const prev=begin({...blank(),flags:[flag]},fen)
-    if(flag==='borrow')prev.pieces=prev.pieces.map(p=>p.at===4?{...p,borrowed:true}:p)
     const g=advance(prev,attack)!
     const old=JSON.stringify(g)
     assert.equal(analyse(prev,g,25).hits.includes('trap'),false)
     assert.equal(JSON.stringify(g),old)
-    const rescued=flag==='borrow'?advance(g,{op:'walk',from:4,to:11})!:
-      flag==='rh'?advance(g,{op:'merge',from:0,to:1})!:
+    const rescued=flag==='rh'?advance(g,{op:'merge',from:0,to:1})!:
       afterSkill(advance(g,actions(g).next().value!)!,{op:flag,from:11,to:11})!
     assert.equal(threats(rescued,'black').has(flag==='rh'?1:0),false)
   })
 }
+
+test('走前借車能塞住马腿救下角車，不能报打死車',()=>{
+  const fen=toFen(setup({4:5,0:0,1:1,7:9,17:30,11:46}))
+  for(const canBorrow of [false,true]){
+    const prev=begin({...blank(),flags:canBorrow?['borrowRook']:['advisor']},fen)
+    const g=advance(prev,{op:'walk',from:30,to:11})!
+    assert.equal(analyse(prev,g,25).hits.includes('trap'),!canBorrow)
+    if(!canBorrow)continue
+    const loan=beforeSkill(g,{op:'borrowRook',from:46,to:46})!
+    const rescued=advance(loan,{op:'walk',from:46,to:10})!
+    assert.equal(threats(rescued,'black').has(0),false)
+  }
+})

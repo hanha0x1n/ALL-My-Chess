@@ -24,7 +24,8 @@ function select(veil:'none'|'camp'|'mixed'){
     <p v-else-if="options.setup||options.fen">{{roomMode(options)}} · {{options.setup?summary(options.setup):'可叠加创造规则'}}</p>
     <p v-else>标准开局，入座后房主可指定起始棋谱。</p>
   </fieldset>
-  <fieldset :disabled="disabled">
+  <p v-if="options.untimed">本局不限时 · 按房主系统设置</p>
+  <fieldset v-else :disabled="disabled">
     <legend>对局时限</legend>
     <div class="choices">
       <button v-for="(rule,i) in presets" :key="i" type="button" :aria-pressed="i===options.preset" @click="emit('change',{...options,preset:i})">{{rule.name}}</button>

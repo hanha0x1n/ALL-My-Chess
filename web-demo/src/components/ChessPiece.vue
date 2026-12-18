@@ -47,7 +47,7 @@ function pieceTransform(at: number) {
       <b v-if="piece.shield" class="effect shield">盾{{piece.shield}}</b>
       <b v-if="piece.bomb" class="effect bomb">爆{{piece.bomb}}</b>
       <b v-if="piece.lives||linked" class="effect heart">♥{{piece.lives||'B'}}</b>
-      <b v-if="piece.borrowed" class="effect horse">马</b>
+      <b v-if="piece.loan" class="effect horse">{{piece.loan.kind==='horse'?'马':'車'}}{{piece.loan.turns}}</b>
     </div>
   </div>
 </template>

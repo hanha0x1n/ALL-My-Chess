@@ -71,7 +71,7 @@ function launchVariant(config:Launch){
 function restoreVariant(){
   try{
     const data=JSON.parse(localStorage.getItem(variantKey)??'null')
-    if(['first','three'].includes(data.launch.setup.goal)||data.list.some((a:Play)=>['borrow','freeze','mute'].includes(a.op))){
+    if(['first','three','ten','rooks'].includes(data.launch.setup.goal)||data.list.some((a:Play)=>['borrow','freeze','mute'].includes(a.op))){
       warning.value='此旧对局使用已移除的胜负条件或独立技能回合，请用旧版继续。'
       return
     }
@@ -98,7 +98,7 @@ const time = computed(()=>clocks(clock.value,real.value.turn,now.value))
 const allowTrial = computed(()=>inReplay.value || presets[clock.value.preset]!.sandbox)
 const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
-const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐' }
+const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐', timedVariants:'非普通模式计时' }
 // 每次成功落子只分析一次。回放传入当前游标，沙盘保留入口前一手以判断再将。
 const notice=shallowRef<Feedback>()
 let noticeTimer:number
@@ -149,11 +149,11 @@ let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
 function remember(data:ReturnType<typeof restore>) {
   previous = data
-  summary.value = (data.clock.difficulty!==undefined?'人机 · ':'') + (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + presets[data.clock.preset]!.name + ' · ' + data.clock.spent.length + ' 手 · ' +
+  summary.value = (data.clock.difficulty!==undefined?'人机 · ':'') + (data.clock.legacy || data.clock.previousOpening ? '旧时限 · ' : '') + (data.clock.untimed?'不限时':presets[data.clock.preset]!.name) + ' · ' + data.clock.spent.length + ' 手 · ' +
     labels[current(data.session).turn] + '行棋'
 }
 const dialogs = {
-  menu:'对局菜单', preferences:'辅助设置', pause:'已暂停', resign:'确认认输', draw:'求和',
+  menu:'对局菜单', preferences:'系统设置', pause:'已暂停', resign:'确认认输', draw:'求和',
   swap:'换边开局', restart:'重新开局', load:'继续上一局？', discard:'放弃上一局？', leave:'返回首页'
 }
 type Panel = keyof typeof dialogs
@@ -204,7 +204,7 @@ function start(preset:number, black:boolean,mode:Options={}) {
   if (previous) show('discard')
   else fresh(...pending)
 }
-function fresh(preset:number, black:boolean,mode:Options={fen:clock.value.fen,difficulty:clock.value.difficulty}) {
+function fresh(preset:number, black:boolean,mode:Options={untimed:clock.value.untimed,fen:clock.value.fen,difficulty:clock.value.difficulty}) {
   warning.value = ''
   const data=createSession()
   if(mode.fen) data.history=[fromFen(mode.fen)]
@@ -563,7 +563,7 @@ function returnToBoard() {
 <template>
   <VariantMatch v-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
-  <HomeScreen v-else-if="!active" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
+  <HomeScreen v-else-if="!active" :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
@@ -577,7 +577,7 @@ function returnToBoard() {
         <button v-else-if="!trial && !reviewing" class="pause" @click="home">首页</button>
         <small v-else>{{ inReplay ? '本局' : '实战' }}</small>
       </div>
-      <div v-if="!inReplay" class="clocks" :class="{ urgent:!real.end && time.remaining<=returnSeconds*1000 }">
+      <div v-if="!inReplay&&!clock.untimed" class="clocks" :class="{ urgent:!real.end && time.remaining<=returnSeconds*1000 }">
         <div class="red" :class="{running:real.turn==='red' && !real.end}"><span>红方</span><b>{{formatTime(time.red)}}</b></div>
         <div class="step"><span>{{trial ? '实战' : !steps && !clock.legacy ? '首手' : '步时'}}</span><b>{{formatTime(time.step)}}</b></div>
         <div class="black" :class="{running:real.turn==='black' && !real.end}"><span>黑方</span><b>{{formatTime(time.black)}}</b></div>
@@ -615,7 +615,7 @@ function returnToBoard() {
       <p v-else-if="!shown.end && drawWarning(shown.trail)" class="warning">{{drawWarning(shown.trail)}}</p>
       <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>可能丢子或换亏</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
-      <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
+      <p v-else-if="trial&&!clock.untimed">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
       <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span></p>
     </div>
@@ -646,7 +646,7 @@ function returnToBoard() {
   <dialog class="sheet" ref="sheet" aria-labelledby="sheet-title" @cancel.prevent="back">
     <template v-if="panel">
       <h2 id="sheet-title">{{ dialogs[panel] }}</h2>
-      <p class="menu-time" v-if="active && !real.end && !waiting">
+      <p class="menu-time" v-if="active && !clock.untimed && !real.end && !waiting">
         {{ labels[real.turn] }}计时中 · 剩余 {{formatTime(time.remaining)}}
       </p>
       <template v-if="panel==='menu'">
@@ -669,12 +669,13 @@ function returnToBoard() {
         </div>
         <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
           :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
-        <p class="audio-note">关闭后仍播报将军和吃子类提示，每步只播一条</p>
+        <p class="audio-note">计时设置对新开的揭棋、创造及自定义棋局生效。联机以房主设置为准。关闭战术语音后仍播报将军和吃子。</p>
         <button class="primary wide" @click="show()">完成</button>
       </template>
       <template v-else-if="panel==='load'">
         <p>{{ summary }}</p>
-        <p>{{ previous?.clock.since === null ? '已保存，继续后开始计时。' : '离开期间继续计时，恢复时核对剩余时间。' }}</p>
+        <p v-if="previous?.clock.untimed">本局不限时。</p>
+        <p v-else>{{ previous?.clock.since === null ? '已保存，继续后开始计时。' : '离开期间继续计时，恢复时核对剩余时间。' }}</p>
         <div class="results">
           <button @click="show()">先回首页</button>
           <button class="primary" @click="continueLast">继续对局</button>
@@ -691,9 +692,9 @@ function returnToBoard() {
         <p v-if="panel==='resign'">{{labels[computer ? mine : real.turn]}}认输，{{labels[opposite(computer ? mine : real.turn)]}}获胜。确认结束本局？</p>
         <p v-if="panel==='draw' && computer">确认以和棋结束本局？</p>
         <p v-else-if="panel==='draw'">{{labels[real.turn]}}提议和棋，请{{labels[opposite(real.turn)]}}确认。</p>
-        <p v-if="panel==='leave'">保存当前局面并暂停计时，下次可继续对局。</p>
+        <p v-if="panel==='leave'">保存当前局面，下次可继续对局。</p>
         <p v-if="panel==='swap'">下一局下方执{{mine==='black'?'红':'黑'}}，由{{labels[live.history[0]!.turn]}}先行。当前对局将被替换。</p>
-        <p v-if="panel==='restart'">保留视角和时限，清空棋谱，双方重新计时。</p>
+        <p v-if="panel==='restart'">保留视角和计时设置，清空棋谱。</p>
         <p v-if="panel==='discard'">新局会替换已保存的上一局，原棋谱将无法恢复。</p>
         <div class="results">
           <button @click="show()">{{ panel==='draw' ? '拒绝' : '取消' }}</button>
