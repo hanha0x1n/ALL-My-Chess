@@ -1,11 +1,15 @@
-<!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，规则只在 game.ts 里执行。 -->
+<!-- 本地对局入口。管理实战、沙盘、回放与支招的切换，普通棋规由 game.ts 执行，变体交给 VariantMatch。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
+import VariantMatch from './components/VariantMatch.vue'
+import {variantReplay,type Launch,type Play} from './variant'
 import FriendLobby from './components/FriendLobby.vue'
 import { fromFen, levels, type Options } from './positionCode'
 import { think, releaseEngine } from './engine'
 import { move } from './game'
+import { drawWarning } from './rules/adjudication'
+import { waitForMove } from './pace'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -31,8 +35,8 @@ const steps = computed(() => session.value.history.length - 1)
 const overlay = ref<HTMLDialogElement>()
 const playing = ref(false)
 const flipped = ref(false)
-// 翻转只改视角。人机模式的玩家席位始终由开局选择决定。
-const mine = computed<Side>(() => (computer.value ? clock.value.startBlack : flipped.value) ? 'black' : 'red')
+// 翻转同时接管下方阵营，棋盘数据、轮次和双方时钟不变。
+const mine = computed<Side>(() => flipped.value ? 'black' : 'red')
 const toast = ref('')
 let toastTimer: number
 const frames = shallowRef<Game[]>([])
@@ -51,6 +55,31 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
 const roomFen=ref<string>()
+const variant=ref<Launch>()
+const variantRoom=ref<Launch>()
+const savedVariant=ref<{list:Play[];clock:ReturnType<typeof newClock>}>()
+const canResume=ref(false)
+const variantKey='xiangqi.variant.v9'
+function refreshVariant(){
+  variant.value=undefined;savedVariant.value=undefined;variantRoom.value=undefined
+  try{canResume.value=!!localStorage.getItem(variantKey)}catch{canResume.value=false}
+}
+function launchVariant(config:Launch,room:boolean){
+  if(room){variantRoom.value=config;invite();return}
+  if(canResume.value&&!window.confirm('开新局将替换保存的特殊对局，继续吗？'))return
+  variant.value=config
+}
+function restoreVariant(){
+  try{
+    const data=JSON.parse(localStorage.getItem(variantKey)??'null')
+    const c=data.clock
+    if(!Number.isInteger(c.preset)||!presets[c.preset]||
+      (data.launch.level!==undefined&&(!Number.isInteger(data.launch.level)||!levels[data.launch.level]))||c.preset!==data.launch.preset||!Array.isArray(c.spent)||c.spent.length!==data.list.length||
+      c.spent.some((n:number)=>!Number.isFinite(n)||n<0)||!Number.isFinite(c.elapsed)||typeof c.startBlack!=='boolean'||
+      (c.since!==null&&!Number.isFinite(c.since))||variantReplay(data.launch.setup,data.launch.fen,data.list).at(-1)?.end)throw Error()
+    savedVariant.value=data;variant.value=data.launch
+  }catch{warning.value='特殊对局记录无法恢复，可另开新局'}
+}
 function invite(fen?:string){ roomFen.value=fen;friends.value=true }
 const active = ref(false)
 const now = ref(Date.now())
@@ -256,7 +285,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
-  if (friends.value) return false
+  if (friends.value || variant.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -269,8 +298,7 @@ function back() {
 }
 function keydown(event:KeyboardEvent) {
   if (event.key === 'Escape' && !event.defaultPrevented && !playing.value && !sheet.value?.open && !overlay.value?.open) {
-    event.preventDefault()
-    back()
+    if(back()!==false)event.preventDefault()
   }
 }
 function nativeBack(event:Event) {
@@ -284,6 +312,7 @@ function reconcile() {
 }
 let interval: number
 onMounted(()=>{
+  refreshVariant()
   try {
     prefs.value = readSettings(localStorage.getItem(settingsKey))
     const raw = localStorage.getItem(saveKey)
@@ -340,7 +369,9 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
   cleanup(()=>controller.abort())
   const signal=controller.signal
   try{
+    const began=performance.now()
     const answer=await think(position,clock.value.difficulty!,signal)
+    await waitForMove(began,signal,time.value.remaining)
     if(signal.aborted || real.value!==position || !botTurn.value || !tick()) return
     const next=move(position,answer.step.from,answer.step.to)
     if(!next) return
@@ -367,7 +398,8 @@ function requestAdvice() {
   const fail = () => { cancel(); failed.value = true }
   if(computer.value && !trial.value){
     const task=suggestion=new AbortController()
-    void think(position,2,task.signal).then(({step})=>{
+    thinking.value=true
+    void think(position,4,task.signal).then(({step})=>{
       if(suggestion!==task||game.value!==position) return
       cancel()
       advice.value=step
@@ -404,7 +436,11 @@ function toggleTrial() {
 function flip() {
   if (!beforeAction() || playing.value || trial.value || reviewing.value || game.value.end) return
   cancel()
+  live.value.selected=null
+  live.value.needsSelection=false
   flipped.value = !flipped.value
+  clock.value.startBlack=flipped.value
+  tell('已换边，我执'+(flipped.value?'黑':'红'))
   save()
 }
 function review() {
@@ -526,8 +562,9 @@ function returnToBoard() {
 </script>
 
 <template>
-  <FriendLobby v-if="friends" :initial-fen="roomFen" :prefs="prefs" @back="friends=false" />
-  <HomeScreen v-else-if="!active" @friends="invite" :summary="summary" :warning="warning"
+  <VariantMatch v-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
+  <FriendLobby v-else-if="friends" :variant="variantRoom" :initial-fen="roomFen" :prefs="prefs" @back="friends=false;refreshVariant()" />
+  <HomeScreen v-else-if="!active" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
@@ -576,6 +613,7 @@ function returnToBoard() {
       <p role="status" :class="{ warning: !!message || (!reviewing && (shown.checked || shown.mustVary === shown.turn) && !shown.end) }">{{ message || hint }}</p>
       <p v-if="warning" role="alert">{{ warning }}</p>
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
+      <p v-else-if="!shown.end && drawWarning(shown.trail)" class="warning">{{drawWarning(shown.trail)}}</p>
       <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>被吃后无法回吃</span></p>
       <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
       <p v-else-if="trial">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
@@ -620,7 +658,7 @@ function returnToBoard() {
             <button @click="show('draw')">求和</button>
             <button @click="show('resign')">认输</button>
           </template>
-          <button @click="show('preferences')">辅助设置</button>
+
           <button @click="real.end ? home() : show('leave')">返回首页</button>
         </div>
         <button class="primary wide" @click="show()">返回棋盘</button>

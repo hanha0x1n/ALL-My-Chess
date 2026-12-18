@@ -1,4 +1,4 @@
-// 显示方向、支招权限和威胁提示。下方为己方，翻转只改变显示映射。
+// 显示方向、支招权限和威胁提示。下方为己方，翻转时由上层切换执方，此处只做显示映射。
 import { finished, legalMoves, move, type Game, type Side } from './game.ts'
 import { tradesUp, type Piece } from './pieces.ts'
 import { POINT_COUNT } from './coordinates.ts'

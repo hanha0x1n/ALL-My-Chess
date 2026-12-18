@@ -5,7 +5,7 @@ import { Capacitor } from '@capacitor/core'
 import type { Action, RoomView, Ticket } from './roomProtocol'
 export const native = Capacitor.isNativePlatform()
 const key='xiangqi.friend.v5'
-interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; error?:string }
+interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; version?:number; error?:string }
 
 export function useFriendRoom(){
   const storage=native?localStorage:sessionStorage
@@ -95,12 +95,14 @@ export function useFriendRoom(){
     error.value=''
     void watchRoom(++generation)
   }
-  async function enter(type:'create'|'join',code:string,password:string){
+  async function enter(type:'create'|'join',code:string,password:string,config?:{setup:import('./variant').Setup;preset:number;fen?:string}){
     if (busy.value || saved.value) return
     busy.value=true
     error.value=''
     try {
-      const data=await request(type,{code,password})
+      // 旧服务会忽略玩法字段，创建前先确认支持，防止误开成普通棋局。
+      if(config && (await request('status')).version!==9)throw Error('当前服务不支持特殊玩法，请切换到 v9.9 房间服务')
+      const data=await request(type,{code,password,...config,variantVersion:9})
       if (!data.ticket || !data.view) throw Error('未收到席位，请检查服务地址')
       storage.setItem(key+'.server',base())
       storage.setItem(key,JSON.stringify(data.ticket))

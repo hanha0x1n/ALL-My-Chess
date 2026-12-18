@@ -61,7 +61,7 @@ async function run(){
         }
       })
       await p.goto(apk && p===b?'https://localhost/':url)
-      await click(p,'好友联机')
+      await click(p,'联机对战')
       if(apk&&p===b){
         await p.locator('input[type=url]').fill('https://room.test')
         await click(p,'检测连接')
@@ -135,7 +135,7 @@ async function run(){
     await play(a,64,67)
     await both('共 1 手')
     await b.reload()
-    await click(b,'好友联机')
+    await click(b,'联机对战')
     await click(b,'重连上局')
     await see(b,'第 1 手 · 红方炮八平五')
     console.log('OK 双向对话、沙盘、拒绝及同意悔棋、暂停、刷新重连')
@@ -191,7 +191,7 @@ async function run(){
       await b.getByText('黑方胜 · 步时耗尽',{exact:true}).waitFor({timeout:20000})
       await a.context().setOffline(false)
       await a.reload()
-      await click(a,'好友联机')
+      await click(a,'联机对战')
       await click(a,'重连上局')
       await both('黑方胜 · 步时耗尽')
       await shot(a,'timeout')

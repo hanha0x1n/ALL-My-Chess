@@ -9,7 +9,7 @@ const native=registerPlugin<{
   search(input:{fen:string;depth:number;request:number}):Promise<{move:string}>
   cancel(input:{request:number}):Promise<void>
 }>('Pikafish')
-const depths=[3,9,16]
+const depths=[2,5,9,14,20]
 let request=0
 let worker:Worker|undefined
 let ready=false

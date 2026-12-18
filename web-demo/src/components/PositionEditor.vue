@@ -3,23 +3,38 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { opening, start, type Game, type Piece } from '../game'
-import { fromFen, toFen, draftKey } from '../positionCode'
+import { parseFen, toFen, draftKey } from '../positionCode'
+import {begin,special,type Setup} from '../variant'
+import type {Step} from '../rules/movement'
 import ChessBoard from './ChessBoard.vue'
 
-const props=defineProps<{initial?:string}>()
-const emit=defineEmits<{apply:[fen:string];close:[]}>()
-const board=ref<Game>(props.initial?fromFen(props.initial):start())
+const props=defineProps<{initial?:string;rules:Setup}>()
+const emit=defineEmits<{apply:[fen:string,pairs:Step[]];close:[]}>()
+const board=ref<Game>(props.initial?parseFen(props.initial):start())
 const pool=opening()
 const types=pool.filter((p,i)=>pool.findIndex(q=>p.side===q.side && q.kind===p.kind)===i)
 const selected=ref<number|null>(null)
 const brush=ref<Piece|'move'|'erase'>('move')
-const code=ref(toFen(board.value))
+// 保存基础棋盘和阵前合成次序，成品由规则模块重建，不丢失原子身份。
+const pairs=ref<Step[]>([...props.rules.pairs])
+const merge=ref(false)
+const display=computed(()=>{
+  if(!pairs.value.length)return board.value
+  try{return begin({...props.rules,pairs:pairs.value},toFen(board.value))}
+  catch{return board.value}
+})
+function encode(){
+  const fen=toFen(board.value)
+  return pairs.value.length?fen+' | '+pairs.value.map(p=>p.from+'-'+p.to).join(','):fen
+}
+const code=ref(encode())
 const message=ref('')
 const undoStack=ref<Game[]>([])
 const slots=(p:Piece)=>pool.filter(q=>q.side===p.side && q.kind===p.kind &&
   !board.value.pieces.some(used=>used.id===q.id))
 const help=computed(()=>brush.value==='move'?'选中棋子，再点要移到的位置':brush.value==='erase'?'点击棋子即可移除':'点击交叉点放置'+brush.value.name)
 function update(next:Game,keep=true){
+  pairs.value=[];merge.value=false
   if(keep) undoStack.value.push(board.value)
   board.value={pieces:next.pieces,turn:next.turn}
   selected.value=null
@@ -27,6 +42,19 @@ function update(next:Game,keep=true){
   code.value=toFen(next)
 }
 function place(at:number){
+  if(merge.value){
+    const piece=display.value.pieces.find(x=>x.at===at)
+    if(!piece)return
+    if(selected.value===null){selected.value=at;message.value='再点保留位置的非炮棋子';return}
+    const list=[...pairs.value,{from:selected.value,to:at}]
+    selected.value=null
+    try{
+      begin({...props.rules,pairs:list},toFen(board.value))
+      pairs.value=list;code.value=encode();message.value='已合成，可继续或撤销'
+    }catch(e){message.value=(e as Error).message}
+    return
+  }
+  if(pairs.value.length){message.value='请先撤销阵前合成，再改动原棋子';return}
   const before=board.value
   const square=before.pieces.find(p=>p.at===at)
   const rest=before.pieces.filter(p=>p.at!==at)
@@ -49,17 +77,27 @@ function place(at:number){
 function action(mode:'save'|'load'|'import'|'copy'|'apply'){
   try {
     if(mode==='load'||mode==='import'){
-      const text=mode==='load'?localStorage.getItem(draftKey):code.value
+      const text=mode==='load'?localStorage.getItem(special(props.rules)?draftKey+".variant":draftKey):code.value
       if(!text) throw Error('没有可读取的局面')
-      update(fromFen(text))
+      const [base,suffix,...rest]=text.split('|')
+      if(!base||rest.length)throw Error('局面码错误')
+      const list=suffix?suffix.trim().split(',').map(raw=>{
+        if(!/^\d{1,2}-\d{1,2}$/.test(raw))throw Error('合成记录错误')
+        const [from,to]=raw.split('-').map(Number)
+        return {from:from!,to:to!}
+      }):[]
+      begin({...props.rules,pairs:list},base)
+      update(parseFen(base))
+      pairs.value=list;code.value=encode()
       brush.value='move'
       return
     }
-    const text=toFen(board.value)
-    fromFen(text)
+    const base=toFen(board.value)
+    begin({...props.rules,pairs:pairs.value},base)
+    const text=encode()
     code.value=text
-    if(mode==='apply') emit('apply',text)
-    if(mode==='save'){localStorage.setItem(draftKey,text);message.value='已保存到本机'}
+    if(mode==='apply') emit('apply',base,pairs.value)
+    if(mode==='save'){localStorage.setItem(special(props.rules)?draftKey+".variant":draftKey,text);message.value='已保存到本机'}
     if(mode==='copy'){
       const manual=()=>message.value='请长按下方局面码手动复制'
       if(!navigator.clipboard){manual();return}
@@ -77,19 +115,20 @@ onUnmounted(()=>{window.removeEventListener('chess-back',close);window.removeEve
 </script>
 <template>
   <div class="workshop">
-    <div class="preview"><ChessBoard :game="board" :selected="selected" :playing="false" :show-lights="false" @choose="place"/></div>
+    <div class="preview"><ChessBoard :game="display" :selected="selected" :playing="false" :show-lights="false" @choose="place"/></div>
     <div class="desk">
       <div class="bar"><h2>自定义棋局</h2><button class="link" @click="emit('close')">返回</button></div>
       <div class="bar"><button v-for="side in (['red','black'] as const)" :key="side" :aria-pressed="board.turn===side"
-        @click="update({...board,turn:side})">{{side==='red'?'红':'黑'}}方先行</button></div>
+        @click="board.turn=side;code=encode()">{{side==='red'?'红':'黑'}}方先行</button></div>
       <div class="tray" v-for="side in ['red','black']" :key="side">
         <button v-for="p in types.filter(p=>p.side===side)" :key="p.id" :class="side" :aria-pressed="typeof brush==='object'&&brush.id===p.id"
-          :disabled="!slots(p).length" @click="brush=p;selected=null;message=''">{{p.name}}<small>{{slots(p).length}}</small></button>
+          :disabled="!slots(p).length" @click="merge=false;brush=p;selected=null;message=''">{{p.name}}<small>{{slots(p).length}}</small></button>
       </div>
+      <button v-if="rules.flags.some(k=>['rh','hc','rc'].includes(k))" :aria-pressed="merge" @click="merge=!merge;selected=null;message=merge?'依次选两枚同方棋子，保留第二枚位置':''">阵前合成 · {{pairs.length}}</button>
       <div class="bar">
-        <button :aria-pressed="brush==='move'" @click="brush='move';selected=null">移动</button>
-        <button :aria-pressed="brush==='erase'" @click="brush='erase';selected=null">移除</button>
-        <button :disabled="!undoStack.length" @click="update(undoStack.pop()!,false)">撤销</button>
+        <button :aria-pressed="brush==='move'" @click="merge=false;brush='move';selected=null">移动</button>
+        <button :aria-pressed="brush==='erase'" @click="merge=false;brush='erase';selected=null">移除</button>
+        <button :disabled="!undoStack.length&&!pairs.length" @click="pairs.length?(pairs.pop(),code=encode(),selected=null,message=''):update(undoStack.pop()!,false)">撤销</button>
         <button @click="update({turn:board.turn,pieces:[]})">清空</button>
         <button @click="update(start())">复原</button>
       </div>

@@ -8,9 +8,9 @@ export { position } from './coordinates.ts'
 export { opening, type Piece, type Side } from './pieces.ts'
 export const labels = { red: '红方', black: '黑方' }
 // 同机对局可以在棋盘判胜之外结束，沿用同一个终局锁定条件。
-export type End = RuleEnd | 'resign' | 'agreement' | 'step-time' | 'game-time'
+export type End = RuleEnd | 'goal' | 'resign' | 'agreement' | 'step-time' | 'game-time'
 export const endings: Record<End, string> = {
-  resign:'认输', agreement:'双方同意和棋', 'step-time':'步时耗尽', 'game-time':'局时耗尽',
+  goal:'达成目标', resign:'认输', agreement:'双方同意和棋', 'step-time':'步时耗尽', 'game-time':'局时耗尽',
   checkmate: '将死', stalemate: '困毙', 'long-chase': '单方长捉',
   repetition: '循环和棋', 'no-capture': '自然限着', material: '双方无进攻子力',
 }

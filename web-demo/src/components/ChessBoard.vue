@@ -11,7 +11,7 @@ import ChessPiece from './ChessPiece.vue'
 import { COLUMNS, POINT_COUNT, ROWS, coordinates } from '../coordinates'
 import { finished, labels, type Game, type Piece } from '../game'
 
-const props = defineProps<{ perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
+const props = defineProps<{ customLights?:ReadonlyMap<number,'danger'|'opportunity'>; perspective?: 'red'|'black'; showLights?: boolean; showRecent?: boolean; game: Game; selected: number | null; playing: boolean; targets?: MoveHints; flipped?: boolean; advice?: Step }>()
 const emit = defineEmits<{ choose: [at: number] }>()
 
 // 按钮先给出候选编号，再判断点击离中心有多远。点在空隙时保留原选择。
@@ -26,7 +26,7 @@ function choosePoint(event: MouseEvent, at: number) {
 
 // 显示位置与实战编号做同一个 180 度变换，显示、点击和支招共用映射。
 const screen = (at: number) => orient(at,props.flipped)
-const lights = computed(() => props.showLights === false ? new Map() : threats(props.game,props.perspective??(props.flipped ? 'black' : 'red')))
+const lights = computed(() => props.customLights ?? (props.showLights === false ? new Map() : threats(props.game,props.perspective??(props.flipped ? 'black' : 'red'))))
 const route = computed(() => {
   if (!props.advice) return
   const a = coordinates(screen(props.advice.from)), b = coordinates(screen(props.advice.to))
@@ -46,10 +46,11 @@ const boardSize = { '--columns': COLUMNS, '--rows': ROWS }
 function describe(at: number, piece?: Piece) {
   const { row, column } = coordinates(screen(at))
   const point = `第${row + 1}行第${column + 1}列`
-  const trace = props.game.last?.from === at ? '，上一步起点' :
+  const trace = props.game.last?.from === at && props.game.last.to!==at ? '，上一步起点' :
     props.game.last?.to === at ? '，上一步落点' : ''
   const light = lights.value.get(at)
-  return point + trace + (piece ? labels[piece.side] + piece.name : '空位') +
+  return point + trace + (piece?.covered ? '暗子' : piece ? labels[piece.side] + piece.name : '空位') +
+    (piece?.frozen?'，定身剩余'+piece.frozen:piece?.muted?'，禁吃剩余'+piece.muted:'') +
     (light === 'danger' ? '，己方受威胁' : light === 'opportunity' ? '，对方可吃' : '') +
     (props.targets?.get(at) === 'risky' ? '，可走，被吃后无法回吃' :
       props.targets?.has(at) ? (piece ? '，可吃' : '，可走') : '')

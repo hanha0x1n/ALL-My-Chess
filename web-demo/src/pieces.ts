@@ -6,6 +6,12 @@ export type Side = 'red' | 'black'
 export type PieceKind = 'rook' | 'horse' | 'elephant' | 'advisor' | 'general' | 'cannon' | 'pawn'
 
 export interface Piece {
+  // 创造模式额外能力。暗子仅为无身份的占位符，揭开时才分配身份。
+  extra?: PieceKind
+  sources?: [number,number]
+  covered?: boolean
+  frozen?: number
+  muted?: number
   readonly id: number    // 同一局内不变，哪怕两个炮长得一样，也能分别跟踪。
   readonly side: Side
   readonly kind: PieceKind  // 规则判断用种类，例如将与帅同为 general。

@@ -78,7 +78,7 @@ public final class PikafishPlugin extends Plugin {
         int id=call.getInt("request",-1);
         int depth=call.getInt("depth",0);
         String fen=call.getString("fen","");
-        if(id<0 || (depth!=3 && depth!=9 && depth!=16) || fen.length()>135 ||
+        if(id<0 || (depth!=2 && depth!=5 && depth!=9 && depth!=14 && depth!=20) || fen.length()>135 ||
            !fen.matches("[rnbakcpRNBAKCP1-9/]+ [wb] - - 0 1")) {
             call.reject("局面参数无效");
             return;

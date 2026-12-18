@@ -1,23 +1,90 @@
-<!-- 同机对局与好友联机入口。选择时限与下方阵营，续局和新开局分开处理。 -->
+<!-- 首页只选模式。规则、局面和对手按步骤配置，启动时复制一份独立的规则快照。 -->
 <script setup lang="ts">
-import { ref } from 'vue'
+import {ref,computed,onMounted,onUnmounted} from 'vue'
 import PositionEditor from './PositionEditor.vue'
-import { levels, type Options } from '../positionCode'
-import { presets } from '../localMatch'
-defineProps<{ summary:string; warning:string }>()
-const emit = defineEmits<{ start:[preset:number,black:boolean,mode:Options]; resume:[]; settings:[]; friends:[fen?:string] }>()
-const mode = ref(0)
-const black = ref(false)
-const computer=ref(false)
-const editing=ref(false)
-const level=ref(1)
-const fen=ref<string>()
-function useBoard(text:string){fen.value=text;editing.value=false}
-</script>
+import {levels,type Options} from '../positionCode'
+import {presets} from '../localMatch'
+import {begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
+defineProps<{summaryText:string;warning:string;resumeSpecial:boolean}>()
+const emit=defineEmits<{start:[number,boolean,Options];resume:[];settings:[];friends:[fen?:string];special:[value:Launch,room:boolean];restore:[]}>()
+const tiles=[
+ ['online','联机对战','与好友同桌','M4 4h16v16H4z M4 12h16 M12 4v16 M7 7l2 2 M15 15l2 2'],
+ ['ai','人机对战','五档棋力','M5 7h14l2 4v8H3v-8z M12 7V3 M10 3h4 M8 12v2 M16 12v2 M9 17h6'],
+ ['local','本机双人','同屏调试','M2 20v-3q4-6 9 0v3 M13 20v-3q4-6 9 0v3 M6 5a3 3 0 1 0 .1 0 M17 5a3 3 0 1 0 .1 0'],
+ ['hidden','揭棋','阵营揭棋 · 纯揭棋','M12 2a10 10 0 1 1-.1 0 M9 9a3 3 0 1 1 4 3q-1 1-1 2 M12 17v.2'],
+ ['custom','自定义棋局','摆棋与导入','M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18 M15 3v18 M3 3l6 6 M15 15l6 6'],
+ ['create','创造模式','组合你的规则','M12 2L2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5']
+] as const
+const page=ref('home'), source=ref(''),editing=ref(false),tab=ref(0)
+const setup=ref(blank()),fen=ref<string>(),player=ref('ai'),preset=ref(0),level=ref(1),black=ref(false),error=ref('')
 
+const activeGroup=computed(()=>groups[tab.value]!)
+const configKey='xiangqi.creation.rules'
+const title=computed(()=>tiles.find(t=>t[0]===source.value)?.[1])
+function choose(k:string){
+  if(k==='online')return emit('friends')
+  error.value='';source.value=k;setup.value=blank();fen.value=undefined;tab.value=0
+  player.value=k==='local'?'local':'ai'
+  page.value='play'
+  if(k==='hidden'){setup.value.veil='camp';page.value='hidden'}
+  if(k==='custom'){editing.value=true;player.value='local'}
+  if(k==='create')page.value='create'
+}
+function back(){
+  error.value=''
+  if(editing.value){editing.value=false;if(!fen.value&&source.value==='custom')page.value='home';return}
+  if(page.value==='play'&&['create','hidden'].includes(source.value)){page.value=source.value;return}
+  page.value='home'
+}
+function escape(e:Event){
+  if(editing.value||e.defaultPrevented||document.querySelector('dialog[open]')||page.value==='home'||(e instanceof KeyboardEvent&&e.key!=='Escape'))return
+  e.preventDefault();back()
+}
+onMounted(()=>{window.addEventListener('chess-back',escape);window.addEventListener('keydown',escape)})
+onUnmounted(()=>{window.removeEventListener('chess-back',escape);window.removeEventListener('keydown',escape)})
+function apply(text:string,pairs:{from:number;to:number}[]){
+  fen.value=text;setup.value.pairs=pairs;editing.value=false;error.value=''
+}
+function toggle(k:Flag){
+  const list=setup.value.flags
+  if(list.includes(k)){
+    if(setup.value.pairs.length&&['rh','rc','hc'].includes(k)){error.value='请先进入编辑棋局撤销阵前合成，再关闭合成选项';return}
+    list.splice(list.indexOf(k),1)
+  }
+  else list.push(k)
+  error.value=''
+}
+function validate(){
+  try{begin(setup.value,fen.value);error.value='';return true}
+  catch(e){error.value=(e as Error).message;return false}
+}
+function config(save:boolean){
+  try{
+    if(save){
+      if(!validate())return
+      localStorage.setItem(configKey,JSON.stringify({rules:setup.value,fen:fen.value}))
+      error.value='方案已保存到本机'
+    }else{
+      const data=JSON.parse(localStorage.getItem(configKey)??'null')
+      if(!data)throw Error('还没有保存方案')
+      const rules=validateSetup(data.rules)
+      begin(rules,data.fen);setup.value=rules;fen.value=data.fen;error.value='已载入方案'
+    }
+  }catch(e){error.value=(e as Error).message}
+}
+function go(){
+  if(!validate())return
+  const room=player.value==='room'
+  const difficulty=player.value==='ai'?level.value:undefined
+  if(special(setup.value)){
+    emit('special',{setup:validateSetup(setup.value),fen:fen.value,preset:preset.value,black:black.value,level:difficulty},room)
+  }else if(room)emit('friends',fen.value)
+  else emit('start',preset.value,black.value,{fen:fen.value,difficulty})
+}
+</script>
 <template>
-  <PositionEditor v-if="editing" :initial="fen" @apply="useBoard" @close="editing=false"/>
-  <div v-else class="home">
+  <PositionEditor v-if="editing" :initial="fen" :rules="setup" @apply="apply" @close="back"/>
+  <div v-else class="home" :class="{config:page!=='home'}">
     <div class="scene">
       <svg class="sky" viewBox="0 0 500 200" aria-hidden="true">
         <circle fill="#bd442a" opacity=".83" cx="86" cy="85" r="66"/>
@@ -28,49 +95,67 @@ function useBoard(text:string){fen.value=text;editing.value=false}
         <i class="black-general"></i><i class="red-horse"></i><i class="red-general"></i>
       </div>
     </div>
+
     <div class="paper">
-      <div class="caption"><h2>{{computer?'人机对战':'本地对局'}}</h2>
-        <button class="gear" @click="emit('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5m5 0h8M3 12h11m5 0h2M3 18h3m5 0h10"/><circle cx="10.5" cy="6" r="2.4"/><circle cx="16.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>设置</button>
-      </div>
-      <div class="modes" aria-label="对局模式">
-        <button :aria-pressed="!computer" @click="computer=false">双人同机</button>
-        <button :aria-pressed="computer" @click="computer=true">人机对战</button>
-        <button @click="emit('friends',fen)">好友联机</button>
-      </div>
-      <div class="custom"><span>{{fen?'自定义':'标准开局'}} · {{fen?.includes(' b ')?'黑':'红'}}方先行</span>
-        <button v-if="fen" @click="fen=undefined">恢复标准</button>
-        <button @click="editing=true">{{fen?'编辑棋局':'自定义棋局'}}</button>
-      </div>
-      <fieldset v-if="computer" class="difficulty"><legend>皮卡鱼 · 本地计算</legend>
-        <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
-      </fieldset>
-      <div v-if="summary" class="resume">
-        <span>{{ summary }}</span>
-        <button @click="emit('resume')">继续上一局</button>
-      </div>
-      <fieldset><legend>对局时限 <span class="opening">首手 {{presets[mode]?.opening}} 秒{{presets[mode]?.sandbox ? '' : ' · 实战无沙盘'}}</span></legend>
-        <div class="choices">
-          <button v-for="(rule,i) in presets" :key="rule.name" :aria-pressed="mode===i" @click="mode=i">
-            <strong>{{rule.name}}</strong><span>局 {{rule.minutes}} 分</span><span>步 {{rule.seconds}} 秒</span>
+      <template v-if="page==='home'">
+        <div class="row"><h2>选局</h2><button class="link" aria-label="设置" @click="emit('settings')"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z"/></svg>系统设置</button></div>
+        <div class="tiles">
+          <button v-for="[k,label,subtitle,path] of tiles" :key="k" :aria-label="label" @click="choose(k)">
+            <svg viewBox="0 0 24 24"><path :d="path"/></svg>
+            <span>{{label}}<small>{{subtitle}}</small></span>
           </button>
         </div>
-      </fieldset>
-      <fieldset class="sides"><legend>下方执子</legend>
-        <div class="choices">
-          <button :aria-pressed="!black" @click="black=false"><i></i>红方</button>
-          <button :aria-pressed="black" @click="black=true"><i></i>黑方</button>
-        </div>
-      </fieldset>
-      <p v-if="warning" role="alert">{{warning}}</p>
-      <button class="primary begin" @click="emit('start',mode,black,{fen,difficulty:computer?level:undefined})">{{summary ? '另开新局' : '开始对局'}}</button>
+        <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
+        <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
+        <p class="edition">中国象棋　/　v9.9</p>
+      </template>
+      <template v-else>
+        <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
+        <template v-if="page==='create'">
+          <div class="choices tabs"><button v-for="(g,i) in groups" :key="i" :aria-pressed="tab===i" @click="tab=i">{{g.title}}</button></div>
+          <button v-for="[k,name,help] in activeGroup.items" :key="k" class="flag" role="switch" :aria-checked="setup.flags.includes(k)" @click="toggle(k)">
+            <span>{{name}}<small>{{help}}</small></span><i></i>
+          </button>
+          <p v-if="tab===1">每方每种技能限一次。定身、禁吃各占一手，不可选将帅。受限子不可参与合成。</p>
+          <p v-if="tab===2">每方最多合成三次。局内占一手，保留第二枚的位置。阵前通过编辑棋局合成，不能留在炮位。</p>
+          <div class="choices"><button v-for="[k,label] in ([['normal','常规胜负'],['first','首吃获胜'],['three','先吃三子']] as const)" :key="k" :aria-pressed="setup.goal===k" @click="setup.goal=k">{{label}}</button></div>
+          <div class="row links"><button class="link" @click="editing=true">编辑棋局</button><button class="link" @click="config(true)">保存方案</button><button class="link" @click="config(false)">读取方案</button><button class="link" @click="setup=blank();fen=undefined;error=''">清空</button></div>
+          <p class="chosen">{{fen?'自定义 · ':''}}{{summary(setup)}}</p>
+          <p>实验玩法可能失衡，特殊吃法也会移除己方炮座。局内可强制退出。</p>
+        </template>
+        <template v-else-if="page==='hidden'">
+          <div class="choices"><button v-for="k in (['camp','mixed'] as const)" :key="k" :aria-pressed="setup.veil===k" @click="setup.veil=k">{{k==='camp'?'阵营揭棋':'纯揭棋'}}</button></div>
+          <p class="chosen">{{setup.veil==='camp'?'每方仅能揭开己方半场的暗子。':'两方混排，可揭任一暗子。翻出的棋子由其所属方执走。'}}</p>
+          <p>将帅明置。点暗子揭开，占一手。暗子阻挡线路，不可直接吃。士象可过河，被将时须先应将。纯揭棋不会翻出立即攻击己方将帅的子。</p>
+        </template>
+        <template v-else>
+          <div v-if="source==='custom'" class="row links"><button class="link" @click="editing=true">编辑棋局</button><button class="link" @click="source='create';page='create'">使用创造规则</button></div>
+          <p v-if="fen||special(setup)" class="chosen">{{fen?'自定义 · ':''}}{{summary(setup)}}</p>
+          <div class="choices" v-if="!['ai','local'].includes(source)">
+            <button v-for="[k,label] in ([['ai','人机对战'],['local','本机双人'],['room','好友联机']] as const)" :key="k" :aria-pressed="player===k" @click="player=k">{{label}}</button>
+          </div>
+          <template v-if="player==='ai'">
+            <p>{{special(setup)?'变体人机 · 本地试验':'皮卡鱼 · 本地计算'}}</p>
+            <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
+          </template>
+          <template v-if="player!=='room'||special(setup)">
+            <p>对局时限</p>
+            <div class="choices"><button v-for="(rule,i) of presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{rule.name}}<small>{{rule.minutes}} 分 · {{rule.seconds}} 秒</small></button></div>
+            <p>首手 {{presets[preset]!.opening}} 秒 · {{presets[preset]!.sandbox?'实战可用沙盘':'仅回放可用沙盘'}}</p>
+          </template>
+          <template v-if="player!=='room'">
+            <p>下方执子</p>
+            <div class="choices"><button :aria-pressed="!black" @click="black=false">红方</button><button :aria-pressed="black" @click="black=true">黑方</button></div>
+          </template>
+        </template>
+        <button v-if="page!=='play'" class="primary wide" @click="validate()&&(page='play')">选择对手</button>
+        <button v-else class="primary wide" @click="go">{{player==='room'?'进入房间大厅':(special(setup)?resumeSpecial:summaryText)?'另开新局':'开始对局'}}</button>
+      </template>
+      <p v-if="warning||error" role="alert">{{error||warning}}</p>
     </div>
-    <small>v6.11.1</small>
   </div>
 </template>
-
 <style scoped>
-.home {position:relative;width:min(1100px,96vw);display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:6%;padding-block:12px 26px}
-small {position:absolute;bottom:0;right:8px;color:#fff8e4;text-shadow:0 1px 4px #153631}
 .scene {position:relative;container-type:inline-size;aspect-ratio:1.14;width:100%;isolation:isolate;overflow:clip}
 .sky {position:absolute;left:0;top:0;width:100%}
 h1 {position:absolute;top:22%;left:3%;font:900 20cqw/1.2 var(--brush);letter-spacing:.035em;color:#102f2d;white-space:nowrap;text-shadow:1px 2px 1px #fff5dc}
@@ -82,90 +167,39 @@ h1 {position:absolute;top:22%;left:3%;font:900 20cqw/1.2 var(--brush);letter-spa
 .still .red-general {left:26%;top:28%;width:34%;background-position-y:100%;transform:rotateX(39deg) rotate(-12deg)}
 .still .red-horse {left:8%;top:4%;width:23%;background-position:16.6667% 100%;transform:rotateX(41deg) rotate(-22deg)}
 .paper {background:linear-gradient(120deg,#fffdf3ef,#fff7e6ee),url('/mountains.jpg') top/cover;border-radius:16px;border:1px solid #bea77e;outline:1px solid #bc935477;outline-offset:-8px;padding:clamp(26px,3.5vw,46px);box-shadow:0 16px 42px #0c302b32}
-.caption,.choices,.resume,.sides {display:flex;align-items:center;justify-content:space-between;gap:10px}
-h2 {margin:0;font-size:clamp(26px,3vw,34px);letter-spacing:.09em}
-.modes {display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:12px}
-.modes button {font-size:clamp(13px,1.35vw,16px);padding:11px 2px}
-.modes [aria-pressed=true] {background:var(--ink);color:#fff9e7}
-.custom {display:flex;align-items:center;gap:5px;border-bottom:1px solid #ae93615c;margin-top:6px}
-.custom span {flex:1;font-size:13px;color:#52655c}
-.custom button {border:none;background:transparent;color:var(--verm);font-size:14px;padding:9px 2px}
-@media(max-height:780px){.paper fieldset{margin-top:11px}.paper .begin{margin-top:16px}.paper .choices button{padding-block:8px}}
-@media(max-width:380px){h2{font-size:22px}.caption{gap:5px}}
-.gear {border:0;background:none;padding:8px 0}
-.gear svg {stroke:currentColor;stroke-width:1.7;fill:none;width:19px;height:19px}
-.sub {font-size:14px;color:#57675d;border-bottom:1px solid #ae93615c;padding-bottom:18px;margin-top:4px;letter-spacing:.06em}
-fieldset {padding:0;margin:22px 0 0;border:0;min-width:0}
-legend {padding:0;font-size:15px;font-weight:600;margin-bottom:10px}
-.opening {margin-left:6px;color:#815026;font-size:13px;font-weight:500}
-.choices button {flex:1;flex-direction:column;gap:1px;padding:13px 2px;border:1px solid #ae93616b;background:#fffaf1;color:#344942}
-.choices strong {font-size:17px;margin-bottom:4px}
-.choices span {font-size:13px;font-weight:400}
-.choices [aria-pressed=true] {background:#e0ebe0;border-color:#246055;box-shadow:inset 0 0 0 .5px #246055;color:#12473e}
-.sides legend {float:left;margin:0}
-.sides .choices {width:68%}
-.sides button {flex-direction:row;gap:6px;padding:11px 0}
-.sides i {width:12px;height:12px;background:var(--verm);border-radius:50%}
-.sides button+button i {background:#1e292c}
-.begin {margin-top:26px;width:100%;font-size:19px;padding:15px;letter-spacing:.16em;outline:1px solid #ebce8f80;outline-offset:-5px}
-.resume {margin-top:12px;font-size:14px;flex-wrap:wrap}
-.resume button {padding:9px;color:var(--verm);border-color:#a4322366}
-[role=alert] {color:#9b3523;font-size:14px;margin-top:6px}
-@media (max-width:740px),(orientation:portrait) {
- .home {width:min(94vw,430px);grid-template-columns:1fr;gap:0;padding-block:0 22px}
- .scene {width:min(100%,47svh);justify-self:center;aspect-ratio:2.25}
- h1 {top:32%}
- .still {display:none}
- .sky {top:-5%}
- .paper {padding:24px 25px 27px}
- fieldset {margin-top:16px}
- .sub {padding-bottom:12px;margin-top:1px}
- .begin {margin-top:18px}
-}
-@media(max-height:660px) {
- .paper {padding-block:14px 18px}
- fieldset,.begin {margin-top:10px}
- .choices button,.begin {padding-block:8px}
- .sub {display:none}
-}
-@media(orientation:landscape) and (max-height:530px) {
- .home {width:min(97vw,835px);grid-template-columns:1fr 1.38fr;gap:3%;padding:0}
- .scene {width:100%;aspect-ratio:1.14}
- .still {display:block}
- h1 {top:21%}
- small {left:6px}
- .paper {padding:10px 18px 15px}
- legend {margin-bottom:5px;font-size:13px}
- .choices button,.begin {padding-block:5px}
- .choices span {font-size:12px}
- .choices strong {font-size:14px;margin:0}
- h2 {font-size:22px}
- .resume {margin-top:0}
-}
-@media (max-height:660px) {
- .paper .modes {margin-top:4px}
- .paper .modes button,.paper .custom button {padding-block:5px}
- .paper .custom {margin-top:3px}
- .paper .choices button {padding-block:5px}
- .paper .begin,.paper fieldset {margin-top:8px}
-}
-@media (orientation:landscape) and (max-height:420px) {
- .paper {padding:10px 16px}
- .paper .gear,.paper .choices button,.paper .custom button {padding-block:3px}
- .paper legend {margin-bottom:3px}
- .paper .begin,.paper fieldset {margin-top:5px}
- .paper .begin {padding-block:6px;font-size:16px}
- .paper .caption h2 {font-size:19px}
- .paper .choices button {gap:0}
- .paper .choices strong {margin-bottom:0}
- .paper .modes button {padding-block:4px}
- .paper .sides button {padding-block:4px}
- .paper .difficulty legend {display:none}
-}
-@media (orientation:portrait) and (max-height:610px) {
- .scene {width:74%;aspect-ratio:2.7}
- .paper .difficulty legend {display:none}
- .paper legend {margin-bottom:4px}
- .paper .gear {padding-block:4px}
-}
+
+.home{display:grid;width:min(1140px,94vw);grid-template-columns:1.13fr 1fr;gap:6%;align-items:center}
+.paper{min-width:0}
+.row,.choices{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h2{font:bold clamp(28px,3vw,36px) var(--brush);letter-spacing:.08em}
+button{color:var(--ink);padding:12px 5px;justify-content:center;min-height:43px}
+.link{background:none;border:none;gap:6px;font-size:15px}
+.paper svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin:22px auto 12px}
+.tiles button{gap:12px;text-align:left;justify-content:start;min-height:92px;padding:16px 11px;background:#fcf8ecbd;font:bold clamp(18px,1.55vw,23px) var(--brush);border:1px solid #cdbb98}
+.tiles svg{width:28px;height:28px;flex:none;color:#a66531}
+.tiles button:first-child,.tiles button:hover{background:var(--ink);color:#fff4dc}
+.tiles button:first-child svg,.tiles button:hover svg{color:#e4c38c}
+.tiles button:first-child small,.tiles button:hover small{color:#ede3c8}
+small{display:block;font:normal 12px/1.5 'Microsoft YaHei',sans-serif;letter-spacing:0;margin-top:4px}
+.edition{text-align:center;letter-spacing:.13em;margin:20px 0 0;font:13px Georgia,serif}
+.wide{width:100%;margin-top:18px;min-height:50px;font-size:17px;color:#fff9e7}
+.choices{margin:9px 0 16px}
+.choices button{display:block;flex:1;font-size:15px}
+.choices [aria-pressed=true]{background:#deebdd;border-color:#376960;color:#104a41}
+.tabs{margin:18px 0 8px}
+.tabs [aria-pressed=true]{background:var(--ink);color:#fff7e2}
+.flag{width:100%;border:none;border-bottom:1px solid #937f5d42;border-radius:0;justify-content:space-between;text-align:left;background:none;font:bold 16px sans-serif}
+.flag i{width:36px;height:21px;background:#b8bcb1;border-radius:15px;position:relative;flex:none}
+.flag i:after{content:'';position:absolute;left:3px;top:3px;width:15px;height:15px;background:white;border-radius:50%}
+.flag[aria-checked=true] i{background:#136359}
+.flag[aria-checked=true] i:after{left:18px}
+p{color:#4d655c;font-size:14px;line-height:1.6;margin-top:12px}
+.chosen{background:#eee5cd80;border-left:3px solid #b67538;padding:10px}
+.links .link{padding:5px 0;font-size:14px}
+[role=alert]{color:var(--verm)}
+@media(max-width:920px){.home{gap:3%;grid-template-columns:.85fr 1fr}.paper{padding:25px}.tiles button{gap:7px;padding:11px 8px}.tiles svg{width:22px}.tiles{gap:8px}}
+@media(orientation:portrait),(max-width:700px){.home{grid-template-columns:1fr;width:min(100%,475px);gap:8px}.scene{width:min(78%,35svh);aspect-ratio:1.55;justify-self:center}.config .scene{display:none}.still{top:58%}h1{top:21%}.tiles button{min-height:75px}.paper{padding:22px}.tiles{margin-top:14px}.tiles small{font-size:11px}.choices{gap:4px}.choices button{font-size:14px}.edition{margin-top:10px}}
+@media(max-width:365px){.tiles svg{display:none}.tiles button{justify-content:center;text-align:center}.paper{padding:18px}.links .link{font-size:12px}}
+@media(orientation:landscape) and (max-height:540px){.home{width:min(98%,800px);grid-template-columns:.86fr 1fr}.paper{padding:16px}.tiles{margin:6px 0;gap:5px}.tiles button{min-height:54px;padding:6px}.tiles small{display:none}.edition{margin:8px 0}.config .scene{display:block}.choices{margin:5px 0}.choices button{padding:5px}.wide{margin-top:8px}}
 </style>

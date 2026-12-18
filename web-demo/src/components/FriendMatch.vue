@@ -1,5 +1,6 @@
 <!-- 好友对局。实战只发指令，沙盘与回放在本机独立运行，计时以服务端为准。 -->
 <script setup lang="ts">
+import { drawWarning } from '../rules/adjudication'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { fromFen } from '../positionCode'
 import ChessBoard from './ChessBoard.vue'
@@ -213,7 +214,8 @@ onUnmounted(()=>{
         <b v-else-if="ended" :class="room.game.winner">{{result}}</b>
         <b v-else-if="!started">双方暂停</b>
         <b v-else :class="room.game.turn">{{ownTurn?'轮到你':'等待好友'}}{{room.game.checked?'应将':'行棋'}}</b>
-        <span v-if="cursor===undefined">共 {{room.steps.length}} 手</span>
+        <span v-if="!game.end && drawWarning(game.trail)" class="warning">{{drawWarning(game.trail)}}</span>
+        <span v-else-if="cursor===undefined">共 {{room.steps.length}} 手</span>
       </div>
       <p v-if="!trial && cursor===undefined && !panel" class="record">{{record}}</p>
       <p v-if="error" role="alert">{{error}}</p>

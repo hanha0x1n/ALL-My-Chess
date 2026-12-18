@@ -27,8 +27,11 @@ function pieceTransform(at: number) {
       '--origin': pieceTransform(orient(piece.at,flipped)),
       '--destination': destination !== undefined ? pieceTransform(destination) : undefined }">
     <span v-if="light" class="light" />
-    <span v-if="!atlas" class="disc lettering">{{ piece.name }}</span>
+    <span v-if="piece.covered" class="disc lettering hidden-face">弈</span>
+    <span v-else-if="piece.extra" class="disc lettering fused">{{piece.name}}</span>
+    <span v-else-if="!atlas" class="disc lettering">{{ piece.name }}</span>
     <span v-else class="disc" :data-label="piece.name" :style="{ backgroundImage: 'url(' + atlas + ')', backgroundPositionX: glyphColumn[piece.kind] * 100 / 6 + '%' }" />
+    <b v-if="piece.frozen||piece.muted" class="effect">{{piece.frozen?'锁':'禁'}}{{piece.frozen||piece.muted}}</b>
   </div>
 </template>
 
@@ -96,4 +99,7 @@ function pieceTransform(at: number) {
   85%,100% { transform:var(--origin) }
 }
 @media (prefers-reduced-motion:reduce) { .advising {animation:none} }
+.token .disc.hidden-face {color:#f3d491;background:radial-gradient(circle at 40% 28%,#396058,#0e302e);font: bold 5cqw var(--brush)}
+.token .disc.fused {font:bold 3.4cqw var(--brush);background:linear-gradient(130deg,#fff9da,#ecb464);border-color:#834416}
+.effect {position:absolute;bottom:0;right:-5%;font: bold max(10px,2.15cqw)/1.35 sans-serif;background:#273a66;color:white;border-radius:.6cqw;padding:0 .4cqw}
 </style>

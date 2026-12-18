@@ -1,4 +1,5 @@
 // 房间裁判。只有这里能修改正式局面、时钟和席位，网络层只负责收发。
+import { advance, begin, plays, special, validateSetup, type Variant, type Setup } from '../src/variant.ts'
 import { randomBytes, randomInt } from 'node:crypto'
 import { current, createSession, undo, type Session } from '../src/session.ts'
 import { labels, move, type Side } from '../src/game.ts'
@@ -41,6 +42,7 @@ export class Room {
   pending:RoomView['pending']
   note=''
   clock=newClock(0,false,0)
+  setup?:Setup
   fen?:string
   opening:Step[]=[]
   match:Session=createSession()
@@ -102,11 +104,13 @@ export class Room {
     const side=this.side(guest)
     const other=this.players[opposite(side)]
     const { trail:_, ...game }=current(this.match)
-    return { seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
+    // 客户端只按公开操作重建历史。未揭开的子没有给定身份，不传抽取顺序。
+    const visible:typeof game=this.setup?{turn:game.turn,pieces:game.pieces,checked:game.checked,end:game.end,winner:game.winner,last:game.last}:game
+    return { setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
       phase:this.phase, pending:this.pending, note:this.note, clock:this.clock,
-      fen:this.fen, opening:this.opening, steps:stepsOf(this.match.history), game, messages:this.messages }
+      fen:this.fen, opening:this.opening, steps:this.setup?[]:stepsOf(this.match.history), game:visible, messages:this.messages }
   }
   // 每次指令带唯一编号和发出时看到的版本。网络重试返回现状，旧局上的操作拒绝执行。
   act(guest:Guest,id:string,rev:number,a:Action,now:number) {
@@ -152,9 +156,16 @@ export class Room {
         return {from:step.from,to:step.to}
       })
       requireThat(a.fen===undefined || (typeof a.fen==='string' && a.fen.length<=150 && !opening.length),'局面码和起始棋谱请二选一')
-      let last
-      try { last=a.fen!==undefined ? fromFen(a.fen) : replay(opening).at(-1)! } catch { throw new RoomError('起始棋谱有非法走法') }
+      let last,setup:Setup|undefined
+      try {
+        if(a.setup!==undefined){
+          setup=validateSetup(a.setup)
+          if(!special(setup)||opening.length)throw Error()
+        }
+        last=setup?begin(setup,a.fen):a.fen!==undefined ? fromFen(a.fen) : replay(opening).at(-1)!
+      } catch { throw new RoomError(a.setup?'玩法或初始局面无效':'起始棋谱有非法走法') }
       requireThat(!last.end,'起始局面已经结束')
+      this.setup=setup
       this.fen=a.fen
       this.opening=opening
       this.clock.preset=a.preset
@@ -192,7 +203,19 @@ export class Room {
     }
     requireThat(this.phase==='playing','对局已暂停')
     const game=current(this.match)
+    if(a.type==='variant'){
+      requireThat(this.setup && side===game.turn,'模式不符或还没轮到你')
+      const next=advance(game as Variant,a.play)
+      requireThat(next,'该操作不符合房间规则')
+      completeTurn(this.clock,now)
+      this.match.history.push(next)
+      this.pending=undefined
+      if(next.end)this.finish(now)
+      this.changed(next.end?'对局结束':'')
+      return
+    }
     if (a.type==='move') {
+      requireThat(!this.setup,'请按本局的特殊规则操作')
       requireThat(side===game.turn,'还没轮到你')
       requireThat(isPosition(a.from) && isPosition(a.to),'坐标无效')
       const next=move(game,a.from,a.to)
@@ -236,7 +259,7 @@ export class Room {
     this.clock=newClock(this.clock.preset,false,0)
     this.clock.since=null
     this.clock.fen=this.fen
-    this.match={...createSession(),history:[this.fen?fromFen(this.fen):replay(this.opening).at(-1)!]}
+    this.match={...createSession(),history:[this.setup?begin(this.setup,this.fen):this.fen?fromFen(this.fen):replay(this.opening).at(-1)!]}
     for (const player of Object.values(this.players)) player.ready=false
     this.pending=undefined
   }

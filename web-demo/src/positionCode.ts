@@ -16,7 +16,7 @@ export function toFen(game:Game){
     (game.turn==='red'?' w':' b')+' - - 0 1'
 }
 
-export function fromFen(text:string):Game{
+export function parseFen(text:string):Game{
   if(typeof text!=='string'||text.length>150) throw Error('局面码无效')
   const parts=text.trim().split(/\s+/)
   const grid=parts[0]!.split('/')
@@ -36,6 +36,11 @@ export function fromFen(text:string):Game{
     if(x!==9) throw Error('每行必须有九个交叉点')
   }
   const pos:Game={turn:parts[1]==='b'?'black':'red',pieces}
+  return pos
+}
+
+export function fromFen(text:string):Game{
+  const pos=parseFen(text)
   validate(pos)
   return {...pos,...evaluate(pos)}
 }
@@ -71,5 +76,5 @@ export function fromUci(text:string):Step{
   const point=(i:number)=>(9-Number(text[i+1]))*9+text.charCodeAt(i)-97
   return {from:point(0),to:point(2)}
 }
-export const levels=['入门','进阶','挑战'] as const
+export const levels=['入门','进阶','挑战','高手','大师'] as const
 export type Options={difficulty?:number;fen?:string}

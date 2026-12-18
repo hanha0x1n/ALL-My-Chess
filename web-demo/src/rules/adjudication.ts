@@ -64,12 +64,18 @@ export function repetition(records: TurnRecord[], key: string): Result | undefin
   }
 }
 
-// 双方各自超过十次的将军不计入有效着数。按单方一手计，合计一百手自动和。
+// 双方各自超过十次的将军不计入有效着数。按单方一手计，按两手一回合，70 回合预警，90 回合自动和。
 export function countedPlies(records: TurnRecord[]) {
   const checks = { red: 0, black: 0 }
   let count = 0
   for (const t of records) if (!t.check || ++checks[t.side] <= 10) count++
   return count
+}
+
+export const drawLimit=180
+export function drawWarning(trail:TurnRecord[]=[]){
+  const n=countedPlies(trail)
+  return n>=140 && n<drawLimit ? '连续 '+Math.floor(n/2)+' 回合未吃子，满 90 回合判和' : ''
 }
 
 export function adjudicate(pos: Position, records: TurnRecord[]): Result | undefined {
@@ -78,6 +84,6 @@ export function adjudicate(pos: Position, records: TurnRecord[]): Result | undef
   }
   const repeat = repetition(records, positionKey(pos))
   if (repeat?.end) return repeat
-  if (countedPlies(records) >= 100) return { end: 'no-capture' }
+  if (countedPlies(records) >= drawLimit) return { end: 'no-capture' }
   return repeat
 }
