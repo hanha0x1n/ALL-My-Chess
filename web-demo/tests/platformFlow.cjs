@@ -49,9 +49,17 @@ async function main(){
   await click(a,'菜单');await click(a,'认输');await click(a,'确认认输')
   for(const p of [a,b]){
     await btn(p,'本局回放').waitFor()
+    await p.locator('.settlement').filter({hasText:p===a?'免扣':'胜局 +3'}).waitFor()
     await click(p,'菜单');await click(p,'暂回首页');await click(p,'棋友大厅')
   }
-  await title(a,/984/);await click(b,'排行');await title(b,/1016/);await shot(b,'leaderboard')
+  await title(a,/黑铁Ⅳ 0 星/)
+  await a.locator('summary').filter({hasText:'个人战绩'}).click()
+  await a.getByText(/最长 0 连胜/).waitFor()
+  await shot(a,'profile')
+  await a.locator('summary').filter({hasText:'升降段'}).click()
+  await a.getByText(/王者满 50 星/).waitFor()
+  await shot(a,'rules')
+  await click(b,'排行');await title(b,/黑铁Ⅳ 3 星/);await shot(b,'leaderboard')
   console.log('OK 慢棋排位、取消匹配、双端实走与结算')
   await click(a,'棋友');await click(b,'棋友')
   await a.getByPlaceholder('输入好友账号').fill('playerb');await click(a,'添加好友');await click(b,'同意申请')
@@ -61,7 +69,7 @@ async function main(){
   await title(a,'好友对局');await title(b,'好友对局')
   await click(b,'菜单');await click(b,'认输');await click(b,'确认认输')
   await btn(a,'本局回放').waitFor();await click(a,'菜单');await click(a,'暂回首页')
-  await click(a,'棋友大厅');await title(a,/984/);await click(a,'棋谱')
+  await click(a,'棋友大厅');await title(a,/黑铁Ⅳ 0 星/);await click(a,'棋谱')
   await a.locator('button.record').filter({hasText:'排位'}).first().click()
   await click(a,'上一步');await click(a,'下一步');await click(a,'收藏')
   const mark=async(p,n)=>{await p.locator('textarea').fill(n);await click(p,'保存批注')}

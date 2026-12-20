@@ -43,6 +43,7 @@ export class Room {
   round=1
   managed=false
   ranked=false
+  settlements=new Map<string,RoomView['settlement']>()
   onResult?:(at:number)=>void
   phase:RoomView['phase']='waiting'
   window?:SkillWindow
@@ -148,7 +149,7 @@ export class Room {
     const { trail:_, ...game }=current(this.match)
     // 客户端只按公开操作重建历史。整盘预设身份只保留在房间裁判，不传给任一端。
     const visible:typeof game=this.setup?{turn:game.turn,pieces:game.pieces,checked:game.checked,end:game.end,winner:game.winner,last:game.last}:game
-    return { managed:this.managed, ranked:this.ranked, setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
+    return { managed:this.managed, ranked:this.ranked, settlement:this.settlements.get(guest.token), setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
       phase:this.phase, skillPhase:this.window?.phase,prepared:this.prepared,skillUntil:this.skillUntil, pending:this.pending, note:this.note, clock:this.clock,

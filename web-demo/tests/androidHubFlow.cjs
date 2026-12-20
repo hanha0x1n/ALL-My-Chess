@@ -6,7 +6,7 @@ async function run(){
  const {preview}=await import('vite')
  const site=path.resolve(process.argv[2]),out=path.resolve(process.argv[3])
  fs.mkdirSync(out,{recursive:true})
- const server=await preview({build:{outDir:path.resolve('dist-v1111')},preview:{host:'127.0.0.1',port:0}})
+ const server=await preview({build:{outDir:path.resolve('dist-v1112')},preview:{host:'127.0.0.1',port:0}})
  const url='http://127.0.0.1:'+server.httpServer.address().port
  const browser=await chromium.launch({channel:'msedge',headless:true})
  const a=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
@@ -39,8 +39,8 @@ async function run(){
   await a.screenshot({path:path.join(out,'android.png')})
   await click(a,'菜单');await click(a,'认输');await click(a,'确认认输')
   await b.getByRole('button',{name:'本局回放'}).waitFor()
-  await a.reload();await click(a,'棋友大厅');await a.getByText(/984/).first().waitFor()
-  console.log('OK 包内页面模拟安卓来源，注册、网页匹配、固定慢棋、认输、重载保留会话和积分')
+  await a.reload();await click(a,'棋友大厅');await a.getByText(/黑铁Ⅳ 0 星/).first().waitFor()
+  console.log('OK 包内页面模拟安卓来源，注册、网页匹配、固定慢棋、认输、重载保留会话和星级')
  }catch(e){console.log((await a.locator('body').innerText()).slice(-340));throw e}
  finally{await browser.close();await server.close()}
 }

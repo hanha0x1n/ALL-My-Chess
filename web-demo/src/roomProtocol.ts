@@ -31,6 +31,7 @@ export type Ticket = { code:string; token:string }
 export interface RoomView {
   managed?:boolean
   ranked?:boolean
+  settlement?:import('./ranking.ts').RankResult
   seq:number
   rev:number
   now:number

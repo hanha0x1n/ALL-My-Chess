@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,randomUUID,randomInt,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
 import {dirname} from 'node:path'
+import {initialRank,matchRange,settleRank,type Ladder} from '../src/ranking.ts'
 import {Room,RoomError,roomNumber} from './match.ts'
 import type {Ticket} from '../src/roomProtocol.ts'
 import type {Profile,SyncItem} from '../src/platformTypes.ts'
@@ -24,16 +25,27 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,login TEXT NOT NULL UNIQUE,name TEXT NOT NULL,salt TEXT,secret TEXT,
       points INTEGER DEFAULT 1000,wins INTEGER DEFAULT 0,losses INTEGER DEFAULT 0,draws INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS ladder(uid TEXT PRIMARY KEY,data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ladder_order ON ladder(json_extract(data,'$.tier') DESC,json_extract(data,'$.stars') DESC);
     CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,uid TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS friends(sender TEXT,receiver TEXT,accepted INTEGER DEFAULT 0,PRIMARY KEY(sender,receiver));
     CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY,red TEXT,black TEXT,winner TEXT,ranked INTEGER,played INTEGER,record TEXT);
     CREATE TABLE IF NOT EXISTS items(uid TEXT,key TEXT,rev INTEGER,value TEXT,PRIMARY KEY(uid,key));
   `)
-  const waiting=new Map<string,number>()
+  // 保留原积分和棋谱，首次参与星级排位从黑铁Ⅳ开始。首次入队时间与心跳分开记录。
+  const waiting=new Map<string,{start:number;alive:number;tier:number}>()
   const invites=new Map<string,{from:string;to:string;until:number}>()
   const seats=new Map<string,Ticket>()
-  const columns='id,login,name,points,wins,losses,draws'
-  const find=(id:string)=>db.prepare('SELECT '+columns+' FROM users WHERE id=?').get(id) as Profile|undefined
+  const columns='u.id,u.login,u.name,u.wins,u.losses,u.draws,l.data'
+  const profile=(row:Record<string,unknown>):Profile=>{
+    const {data,...rest}=row
+    return {...rest,ladder:data?JSON.parse(String(data)):initialRank()} as Profile
+  }
+  const find=(id:string)=>{
+    const row=db.prepare('SELECT '+columns+' FROM users u LEFT JOIN ladder l ON l.uid=u.id WHERE u.id=?').get(id)
+    return row?profile(row):undefined
+  }
+  const visible=({ladder,...rest}:Profile)=>({...rest,ladder:{tier:ladder.tier,stars:ladder.stars}})
   const seat=(id:string)=>{
     const ticket=seats.get(id)
     if(!ticket)return
@@ -52,16 +64,23 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     const {steps,plays,setup,fen,opening,game}=view
     const record=JSON.stringify({steps,plays,setup,fen,opening,end:game.end,winner:game.winner})
     const winner=game.winner==='red'?red:game.winner==='black'?black:null
+    const results=new Map<string,Ladder['last']>()
     db.exec('BEGIN IMMEDIATE')
     try{
       const inserted=db.prepare('INSERT OR IGNORE INTO games VALUES(?,?,?,?,?,?,?)').run(id,red,black,winner,+!!room.ranked,now,record)
       if(inserted.changes&&room.ranked){
-        const delta=winner===null?0:winner===red?16:-16
-        for(const [uid,points] of [[red,delta],[black,-delta]] as const)
-          db.prepare('UPDATE users SET points=points+?,wins=wins+?,losses=losses+?,draws=draws+? WHERE id=?')
-            .run(points,+(points>0),+(points<0),+(points===0),uid)
+        for(const player of Object.values(room.players)){
+          const uid=player.uid!
+          const outcome=winner===null?'和':winner===uid?'胜':'负'
+          const next=settleRank(find(uid)!.ladder,outcome)
+          db.prepare('INSERT OR REPLACE INTO ladder(uid,data) VALUES(?,?)').run(uid,JSON.stringify(next))
+          db.prepare('UPDATE users SET wins=wins+?,losses=losses+?,draws=draws+? WHERE id=?')
+            .run(+(outcome==='胜'),+(outcome==='负'),+(outcome==='和'),uid)
+          results.set(player.token,next.last)
+        }
       }
       db.exec('COMMIT')
+      if(results.size)room.settlements=results
     }catch(err){db.exec('ROLLBACK');throw err}
   }
   function pair(a:string,b:string,ranked:boolean,now:number){
@@ -92,12 +111,30 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     check(typeof uid==='string','登录已过期，请重新登录')
     return uid
   }
-  function state(uid:string){
+  // 双方均满足当前范围再配对。相同距离按入队顺序。轮询也触发复查，空队列无需计时器。
+  function search(uid:string,now:number){
+    const self=waiting.get(uid)
+    if(!self||!free(uid)||rooms.size>=100)return
+    self.alive=now
+    let best:string|undefined,nearest=Infinity
+    for(const [id,other] of waiting){
+      if(uid===id||!free(id))continue
+      const distance=Math.abs(self.tier-other.tier)
+      if(distance<nearest&&distance<=matchRange(now-Math.max(self.start,other.start))){
+        nearest=distance
+        best=id
+      }
+    }
+    if(best)pair(uid,best,true,now)
+  }
+  function state(uid:string,now:number){
     const links=db.prepare('SELECT * FROM friends WHERE sender=? OR receiver=?').all(uid,uid)
-    const friends=links.map(l=>({profile:find(String(l.sender===uid?l.receiver:l.sender)),status:l.accepted?'friends':l.sender===uid?'sent':'received'}))
-    const requests=[...invites].filter(([,i])=>i.from===uid||i.to===uid).map(([id,i])=>({id,sent:i.from===uid,profile:find(i.from===uid?i.to:i.from)}))
-    const board=db.prepare('SELECT '+columns+' FROM users WHERE wins+losses+draws>0 ORDER BY points DESC,wins DESC,login LIMIT 100').all()
-    return {profile:find(uid),friends,requests,board,queued:waiting.has(uid),ticket:seat(uid)}
+    const friends=links.map(l=>({profile:visible(find(String(l.sender===uid?l.receiver:l.sender))!),status:l.accepted?'friends':l.sender===uid?'sent':'received'}))
+    const requests=[...invites].filter(([,i])=>i.from===uid||i.to===uid).map(([id,i])=>({id,sent:i.from===uid,profile:visible(find(i.from===uid?i.to:i.from)!)}))
+    const board=db.prepare(`SELECT ${columns} FROM ladder l JOIN users u ON l.uid=u.id
+      ORDER BY json_extract(l.data,'$.tier') DESC,json_extract(l.data,'$.stars') DESC,u.wins DESC,u.login LIMIT 100`).all().map(row=>visible(profile(row)))
+    const queueMs=now-(waiting.get(uid)?.start??now)
+    return {profile:find(uid),friends,requests,board,queueMs,queued:waiting.has(uid),ticket:seat(uid)}
   }
   function library(uid:string){
     const items=db.prepare('SELECT key,rev,value FROM items WHERE uid=?').all(uid).map(i=>({...i,value:JSON.parse(String(i.value))}))
@@ -146,10 +183,10 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
       const session=randomBytes(32).toString('hex')
       db.prepare('DELETE FROM sessions WHERE expires<=?').run(now)
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(session),uid,now+30*86400000)
-      return {token:session,...state(uid)}
+      return {token:session,...state(uid,now)}
     }
     const uid=auth(token,now)
-    for(const [id,at] of waiting)if(now-at>15000)waiting.delete(id)
+    for(const [id,at] of waiting)if(now-at.alive>15000)waiting.delete(id)
     for(const [id,i] of invites)if(i.until<now)invites.delete(id)
     if(op==='logout'){
       db.prepare('DELETE FROM sessions WHERE key=?').run(digest(String(token)))
@@ -162,11 +199,10 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     if(op==='profile')db.prepare('UPDATE users SET name=? WHERE id=?').run(nickname(data.name),uid)
     else if(op==='queue'){
       check(free(uid),'请先完成当前对局')
-      const other=[...waiting.keys()].find(id=>id!==uid&&free(id))
-      if(other)pair(uid,other,true,now)
-      else waiting.set(uid,now)
+      if(!waiting.has(uid))waiting.set(uid,{start:now,alive:now,tier:find(uid)!.ladder.tier})
+      search(uid,now)
     }else if(op==='cancel')waiting.delete(uid)
-    else if(op==='state'){if(waiting.has(uid))waiting.set(uid,now)}
+    else if(op==='state')search(uid,now)
     else if(op==='answer'){
       const id=String(data.id),i=invites.get(id)
       check(i&&(i.to===uid||i.from===uid&&!data.agree),'邀请已失效')
@@ -191,7 +227,7 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
         invites.set(randomUUID(),{from:uid,to:other,until:now+120000})
       }else throw new RoomError('操作无效')
     }
-    return state(uid)
+    return state(uid,now)
   }
   return {call,auth,close:()=>db.close()}
 }

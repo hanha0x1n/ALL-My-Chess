@@ -203,6 +203,10 @@ onUnmounted(()=>{
         <span v-else-if="cursor===undefined">共 {{room.steps.length}} 手</span>
       </div>
       <p v-if="!trial && cursor===undefined && !panel" class="record">{{record}}</p>
+      <div v-if="ended && !panel && !trial && cursor===undefined && room.settlement" class="settlement">
+        <b>{{room.settlement.before}} → {{room.settlement.after}}</b>
+        <p>{{room.settlement.details.join(' · ')}}</p>
+      </div>
       <p v-if="error" role="alert">{{error}}</p>
       <div v-if="room.pending" class="line ask">
         {{room.pending.side===room.side?'已请求':'对方请求'}}{{requests[room.pending.kind]}}
@@ -253,6 +257,8 @@ onUnmounted(()=>{
 </template>
 
 <style scoped>
+.settlement{padding:9px 12px;border-left:3px solid #a77932;background:#fff6dbcf;font-size:15px}
+.settlement p{font-size:14px;margin:4px 0 0}
 .duel {width:min(95vw,1130px);display:grid;align-items:center;grid-template-columns:minmax(0,1.5fr) minmax(332px,1fr);gap:clamp(18px,4vw,70px)}
 .surface {position:relative;container-type:inline-size;width:min(100%,81svh);justify-self:center;--trial:#174f8b}
 .sim {outline:5px solid #3a77be;border-radius:3%}

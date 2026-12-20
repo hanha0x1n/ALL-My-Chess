@@ -1,8 +1,10 @@
 <!-- 棋友大厅独立于棋盘。登录和退出后重新加载，单机、草稿、房间席位和待同步项均按账号隔离。 -->
 <script setup lang="ts">
-import {ref,shallowRef,computed,onMounted,onUnmounted} from 'vue'
+import {ref,shallowRef,computed,onMounted,onUnmounted,watch} from 'vue'
 import {account,api,mobile,signIn,clearLogin,endpoint,entries,sync,changeItem,resolveConflict,managedKey,type Entry} from '../platform'
-import {rank,type Hub,type Archive} from '../platformTypes'
+import type {Hub,Archive} from '../platformTypes'
+import {rankText,matchRange} from '../ranking'
+import RankPanel from './RankPanel.vue'
 import {settingsKey} from '../localMatch'
 import {localKey} from '../platform'
 import {endings,labels,type Game} from '../game'
@@ -17,6 +19,12 @@ const tabs=['对战','棋友','排行','棋谱','账号']
 const tab=ref(account?0:4),register=ref(false),login=ref(''),password=ref(''),nickname=ref(account?.profile.name??'')
 const friend=ref(''),address=ref(localStorage.getItem('xiangqi.hubServer')??'')
 const state=shallowRef<Hub>(),me=computed(()=>state.value?.profile??account?.profile)
+// 离线重开显示上次成功同步的星级，排位成绩始终由服务端结算。
+watch(me,(profile,previous)=>{
+  if(account&&profile&&JSON.stringify(profile)!==JSON.stringify(previous)){
+    try{signIn({profile,token:account.token},account.origin)}catch{status.value='无法缓存最新段位'}
+  }
+})
 const status=ref(''),error=ref(''),busy=ref(false),online=ref(false),favorites=ref(false)
 const data=shallowRef<Entry[]>([])
 const pending=computed(()=>data.value.filter(i=>i.dirty).length)
@@ -192,13 +200,14 @@ onUnmounted(()=>{
   <template v-else-if="tab===0&&me">
     <div class="block">
       <small>普通排位　/　慢棋</small>
-      <h3 class="score">{{rank(me.points)}}　{{me.points}} <small>分</small></h3>
-      <p>{{me.wins}} 胜　{{me.draws}} 和　{{me.losses}} 负</p>
+      <RankPanel v-if="me.ladder" :me="me"/>
+      <p v-else>连接新版平台后可查看段位。</p>
       <button class="primary full" :disabled="busy||!online" @click="command(state?.queued?'cancel':'queue')">{{state?.queued?'取消匹配':'开始匹配'}}</button>
-      <p>{{state?.queued?'正在寻找棋友，请停留在大厅。':'双方各 15 分钟，首手 30 秒，之后每步 90 秒。匹配后自动开局，胜负各增减 16 分，和棋不变。'}}</p>
+      <p v-if="state?.queued">已等 {{Math.floor(state.queueMs/1000)}} 秒 · {{['同段位','相邻一段','相邻两段'][matchRange(state.queueMs)]??'不限段位'}}，请停留在大厅。</p>
+      <p v-else>双方各 15 分钟，首手 30 秒，之后每步 90 秒。匹配成功后自动开局。</p>
     </div>
     <button class="full" v-if="state?.ticket" @click="enter">进入房间 {{state.ticket.code}}</button>
-    <p>好友对局不计分。可在棋友页发起邀请。</p>
+    <p>好友对局不计星。可在棋友页发起邀请。</p>
   </template>
   <template v-else-if="tab===1">
     <form class="line" @submit.prevent="command('add',{login:friend})"><input v-model.trim="friend" placeholder="输入好友账号" required><button :disabled="busy">添加好友</button></form>
@@ -217,7 +226,7 @@ onUnmounted(()=>{
   </template>
   <template v-else-if="tab===2">
     <h3>普通排位 · 前 100 名</h3><p v-if="!state?.board.length">完成首场排位后上榜。</p>
-    <div class="line record" v-for="(p,i) in state?.board" :key="p.id"><b>{{i+1}}</b><span>{{p.name}}<small>{{p.wins}} 胜　{{p.draws}} 和　{{p.losses}} 负</small></span><b>{{rank(p.points)}}　{{p.points}}</b></div>
+    <div class="line record" v-for="(p,i) in state?.board" :key="p.id"><b>{{i+1}}</b><span>{{p.name}}<small>{{p.wins}} 胜　{{p.draws}} 和　{{p.losses}} 负</small></span><b>{{rankText(p.ladder)}}</b></div>
   </template>
   <template v-else-if="me">
     <h3>{{me.login}}</h3>
@@ -238,7 +247,7 @@ button:disabled{opacity:.52}nav{margin:4px 0 18px;gap:4px}nav button{flex:1;padd
 .identity{min-height:50px;color:#24584d;margin:7px 0}.identity small{margin-left:8px}
 .block{background:#f4ecd9;border-radius:12px;padding:16px 14px;margin:12px 0}
 p{font-size:14px;line-height:1.7;color:#415d55;margin:10px 0}
-h3{font:700 21px var(--brush);margin:12px 0}.score{font-size:31px}
+h3{font:700 21px var(--brush);margin:12px 0}
 input,textarea{width:100%;min-width:0;background:#fffefa;display:block;margin:5px 0;box-sizing:border-box}
 label{display:block;margin:12px 0;font-size:15px}.full{width:100%;margin-top:12px}
 .record{border:0;border-radius:0;border-bottom:1px solid #ded5be;text-align:left;padding:12px 0;width:100%;background:transparent}

@@ -16,7 +16,7 @@ export const account=session()
 export const localKey=(key:string)=>account?key+'.'+account.profile.id:key
 export const ticketKey=localKey('xiangqi.friend.v5')
 export const managedKey=localKey('xiangqi.seat.v11')
-export function signIn(h:Hub,origin:string){
+export function signIn(h:Pick<Hub,'profile'|'token'>,origin:string){
   if(!h.token)throw Error('登录失败')
   device().setItem(slot,JSON.stringify({profile:h.profile,token:h.token,origin}))
 }
@@ -40,6 +40,7 @@ export async function api<T>(op:string,body:object={},origin=account?.origin??''
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op,token:account?.token}),signal:controller.signal})
     const data=await res.json()
     if(!res.ok||data.error)throw Error(data.error??'请检查服务版本')
+    if(data.profile&&!data.profile.ladder)throw Error('请连接 v11.12 或更新的排位服务')
     return data
   }catch(e){
     if(e instanceof TypeError||e instanceof DOMException||e instanceof SyntaxError)throw Error('未连接服务，已保存的本机资料仍可查看')
