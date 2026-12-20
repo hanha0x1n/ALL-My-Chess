@@ -181,12 +181,12 @@ onUnmounted(()=>{
     </div>
     <div class="sheet">
       <div class="line">
-        <h2>{{trial?'沙盘推演':cursor!==undefined?'本局回放':'好友对局'}}</h2>
+        <h2>{{trial?'沙盘推演':cursor!==undefined?'本局回放' :room.ranked?'普通排位':'好友对局'}}</h2>
         <button v-if="panel!=='chat'" class="subtle" @click="panel=panel?undefined:'menu'">{{panel?'收起':'菜单'}}</button>
       </div>
       <div class="line infoRow"><span>{{code}} · 第 {{room.round}} 局 · 我执{{room.side==='red'?'红':'黑'}}</span>
         <button v-if="!connected" @click="emit('reconnect')">断线 · 重连</button>
-        <span v-else>{{room.opponent==='online'?'好友在线':'好友断线'}} · {{room.clock.untimed?'不限时':presets[room.clock.preset]?.name}}</span>
+        <span v-else>{{room.opponent==='online'?'对方在线':'对方断线'}} · {{room.clock.untimed?'不限时':presets[room.clock.preset]?.name}}</span>
       </div>
       <div v-if="!room.clock.untimed" class="clocks">
         <span class="red">红方<b>{{formatTime(time.red)}}</b></span>
@@ -198,7 +198,7 @@ onUnmounted(()=>{
         <b v-else-if="cursor!==undefined" :class="frames[cursor-1]?.turn">{{record}}</b>
         <b v-else-if="ended" :class="room.game.winner">{{result}}</b>
         <b v-else-if="!started">双方暂停</b>
-        <b v-else :class="room.game.turn">{{ownTurn?'轮到你':'等待好友'}}{{room.game.checked?'应将':'行棋'}}</b>
+        <b v-else :class="room.game.turn">{{ownTurn?'轮到你':'等待对方'}}{{room.game.checked?'应将':'行棋'}}</b>
         <span v-if="!game.end && drawWarning(game.trail)" class="warning">{{drawWarning(game.trail)}}</span>
         <span v-else-if="cursor===undefined">共 {{room.steps.length}} 手</span>
       </div>
@@ -216,7 +216,7 @@ onUnmounted(()=>{
         <button v-if="!ended" @click="panel='resign'">认输</button>
         <button v-else @click="panel='leave'">{{room.host?'解散房间':'离开房间'}}</button>
         <button @click="emit('back')">暂回首页</button>
-        <p v-if="!ended">离开页面不会暂停对局，可从好友联机重连。</p>
+        <p v-if="!ended">离开页面不会暂停对局，可从{{room.managed?'棋友大厅':'好友联机'}}重连。</p>
       </div>
       <div v-else-if="panel==='resign'||panel==='leave'" class="actionsRow">
         <button @click="panel=undefined">取消</button>
@@ -235,16 +235,16 @@ onUnmounted(()=>{
       </div>
       <div v-else-if="ended" class="actionsRow">
         <button :disabled="!room.steps.length" @click="review(0)">本局回放</button>
-        <button :disabled="locked" class="primary" @click="act({type:'rematch'})">{{room.ready.includes(room.side)?'取消再战':'换边再战'}}</button>
+        <button v-if="!room.managed" :disabled="locked" class="primary" @click="act({type:'rematch'})">{{room.ready.includes(room.side)?'取消再战':'换边再战'}}</button>
         <button @click="panel='leave'">{{room.host?'解散房间':'离开房间'}}</button>
       </div>
       <div v-else-if="!started" class="actionsRow"><button class="primary" :disabled="locked" @click="act({type:'resume'})">继续对局</button></div>
       <div v-else class="actionsRow">
         <button :disabled="!allowed" @click="openTrial">沙盘</button>
-        <button :disabled="locked||!!room.pending||room.steps.length<(ownTurn?2:1)" @click="act({type:'ask',kind:'undo'})">悔棋</button>
+        <button v-if="!room.ranked" :disabled="locked||!!room.pending||room.steps.length<(ownTurn?2:1)" @click="act({type:'ask',kind:'undo'})">悔棋</button>
         <button @click="panel='chat'">对话</button>
         <button :disabled="locked||!!room.pending" @click="act({type:'ask',kind:'draw'})">求和</button>
-        <button :disabled="locked||!!room.pending" @click="act({type:'ask',kind:'pause'})">暂停</button>
+        <button v-if="!room.ranked" :disabled="locked||!!room.pending" @click="act({type:'ask',kind:'pause'})">暂停</button>
       </div>
       <p v-if="ended && room.ready.length" class="tip">{{room.ready.includes(room.side)?'等待好友确认换边':'好友想再来一局'}}</p>
       <p v-if="last && panel!=='chat'" class="chat">{{labels[last.side]}} · {{last.text}}</p>

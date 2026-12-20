@@ -29,6 +29,8 @@ export type Action =
   | { type:'chat'; text:string }
 export type Ticket = { code:string; token:string }
 export interface RoomView {
+  managed?:boolean
+  ranked?:boolean
   seq:number
   rev:number
   now:number

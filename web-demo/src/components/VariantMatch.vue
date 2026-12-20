@@ -7,6 +7,7 @@ import ChessBoard from './ChessBoard.vue'
 import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
+import {localKey,rememberResult} from '../platform'
 import {chooseCast,chooseBefore} from '../variantAI'
 import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {dealOf,trialStart,type Deal} from '../veil'
@@ -24,7 +25,8 @@ import {waitForMove} from '../pace'
 const props=defineProps<{launch:Launch;prefs:Settings;room?:RoomView;busy?:boolean;connected?:boolean;skew?:number;error?:string;code?:string
   act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock;deal?:Deal;skillPhase?:SkillPhase;skillUntil?:number;prepared?:Cast}}>()
 const emit=defineEmits<{back:[];reconnect:[]}>()
-const storeKey='xiangqi.variant.v9'
+const storeKey=localKey('xiangqi.variant.v9')
+const archive=rememberResult()
 const l=props.launch
 const standardClock=()=>({...newClock(l.preset,l.black,Date.now(),l.untimed),fen:l.fen})
 const clock=ref(props.saved?.clock??standardClock())
@@ -186,7 +188,11 @@ function resetUI(){
 function save(){
   if(props.room)return
   try{
-    if(real.value.end)localStorage.removeItem(storeKey)
+    if(real.value.end){
+      localStorage.removeItem(storeKey)
+      archive(real.value,{fen:l.fen,setup:l.setup,plays:plays(history.value),end:real.value.end,winner:real.value.winner},
+        l.level===undefined?'本机双人':'变体人机')
+    }
     else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,skillPhase:localWindow.value?.phase,skillUntil:localWindow.value?.until,prepared:localPre.value,list:plays(history.value),deal:dealOf(real.value)}))
   }catch{say('无法保存本局，请检查本机存储')}
 }
@@ -496,7 +502,7 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
         </div>
         <div v-else-if="real.end" class="buttons">
           <button @click="silence();cursor=0">本局回放</button>
-          <button v-if="room" :disabled="locked" @click="act?.({type:'rematch'})">{{room.ready.includes(room.side)?'取消准备':'换边再来'}}</button>
+          <button v-if="room" v-show="!room.managed" :disabled="locked" @click="act?.({type:'rematch'})">{{room.ready.includes(room.side)?'取消准备':'换边再来'}}</button>
           <button v-else @click="restart">再来一局</button><button :disabled="locked" @click="leave">{{room?'离开房间':'返回首页'}}</button>
         </div>
         <button class="primary" v-else-if="frozen" :disabled="locked" @click="room?act?.({type:'resume'}):pauseLocal()">继续对局</button>

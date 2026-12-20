@@ -1,6 +1,7 @@
 <!-- 好友联机入口。房主和来客共用这一页，入座后可以核对开局、时限和双方准备状态。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {account,rememberResult} from '../platform'
 import { native, useFriendRoom } from '../friendRoom'
 import { presets, type Settings } from '../localMatch'
 import { labels } from '../game'
@@ -14,7 +15,20 @@ import FriendMatch from './FriendMatch.vue'
 import ChessBoard from './ChessBoard.vue'
 const props=defineProps<{prefs:Settings;initial?:RoomOptions}>()
 const emit=defineEmits<{back:[]}>()
-const {view,saved,address,error,busy,connected,service,skew,probe,enter,act,reconnect,forget}=useFriendRoom()
+const viaHub=!!account&&!!sessionStorage.getItem('hub-enter')
+const {view,saved,address,error,busy,connected,service,skew,probe,enter,act,reconnect,forget}=useFriendRoom(viaHub)
+const archive=rememberResult()
+let savedGame=''
+watch(view,r=>{
+  if(!r||r.managed||r.phase!=='ended'||!r.game.end)return
+  const id=saved.value?.code+'-'+r.round
+  if(savedGame===id)return
+  try{
+    archive(r.game,{steps:r.steps,plays:r.plays,setup:r.setup,fen:r.fen,opening:r.opening,end:r.game.end,winner:r.game.winner},'好友联机')
+    savedGame=id
+  }catch{error.value='本局棋谱未能归档'}
+})
+watch(saved,(ticket,old)=>{if(viaHub&&old&&!ticket)emit('back')})
 const joining=ref(false)
 const expanded=ref(false)
 const code=ref('')
@@ -91,6 +105,9 @@ function back(e:Event){
 onMounted(()=>{
   document.addEventListener('visibilitychange',visibility)
   if (!native || address.value) void probe()
+  if(viaHub&&saved.value){
+    sessionStorage.removeItem('hub-enter');reconnect()
+  }
   window.addEventListener('chess-back',back)
   window.addEventListener('keydown',back)
 })

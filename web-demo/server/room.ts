@@ -1,11 +1,13 @@
+import {platform} from './platform.ts'
 import {variantVersion} from '../src/roomProtocol.ts'
 // HTTP 入口。一次等待最多 8 秒，局面、消息或在线状态有变化就提前返回。
 // 进程只在内存中保存房间。口令和席位凭证不写入 URL、日志或广播。
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Room, RoomError, roomNumber } from './match.ts'
 
-export function createRoom(standalone=false) {
+export function createRoom(standalone=false,file=':memory:') {
   const rooms=new Map<string,Room>()
+  const hub=platform(rooms,file)
   const limits=new Map<string,{until:number; count:number}>()
   const timer=setInterval(()=>{
     const now=Date.now()
@@ -38,12 +40,20 @@ export function createRoom(standalone=false) {
     req.setEncoding('utf8')
     for await (const part of req) {
       raw+=part
-      if (raw.length>8192) return reply({error:'请求过长'},413)
+      if (raw.length>(path==='platform'?260000:8192)) return reply({error:'请求过长'},413)
     }
     let data
     try { data=JSON.parse(raw) } catch { return reply({error:'请求格式错误'},400) }
     if (!data || typeof data!=='object') return reply({error:'缺少内容'},400)
     const now=Date.now()
+    if(path==='platform'){
+      const login=data.op==='login'||data.op==='register'
+      const key=(login?'login:':'hub:')+(req.socket.remoteAddress??'')
+      const rate=limits.get(key)??{until:now+60000,count:0}
+      limits.set(key,rate)
+      if(++rate.count>(login?24:600))return reply({error:'请求过于频繁，请稍后再试'},429)
+      return reply(await hub.call(data,now))
+    }
     let code=data.code
     if (path!=='create' && (typeof code!=='string' || !/^[1-9][0-9]{3}$/.test(code)))
       return reply({error:'房间号必须为 4 位数字'},path==='join'?400:410)
@@ -64,12 +74,14 @@ export function createRoom(standalone=false) {
       }
       const room=rooms.get(code)
       if (!room) throw new RoomError('房间号不存在')
+      if(room.managed)throw new RoomError('请通过棋友大厅进入')
       const guest=path==='join'?room.join(data.password??'',now,data.variantVersion===variantVersion):room.host
       return reply({ticket:{code,token:guest.token},view:room.view(guest,now)})
     }
     const room=rooms.get(code)
     const player=room && Object.values(room.players).find(p=>p.token===data.token)
     if (!room || !player || room.closed) return reply({error:'房间已解散或席位已失效'},410)
+    if(player.uid&&hub.auth(data.session,now)!==player.uid)throw new RoomError('请用原账号重新登录')
     room.touch(player,now)
     room.tick(now)
     if (path==='act') {
@@ -107,5 +119,5 @@ export function createRoom(standalone=false) {
       res.writeHead(known?409:500,{'Content-Type':'application/json'}).end(JSON.stringify({error:known?error.message:'服务暂时不可用'}))
     })
   }
-  return {handle,close:()=>clearInterval(timer)}
+  return {handle,close:()=>{clearInterval(timer);hub.close()}}
 }

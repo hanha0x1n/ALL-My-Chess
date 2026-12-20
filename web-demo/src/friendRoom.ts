@@ -1,13 +1,15 @@
 // 管理临时席位和网络重连。浏览器每个标签页单独存放，APK 使用本机持久存储。
 // 客户端只提交操作，绝不预先把试走写进正式棋谱。
 import { onUnmounted, ref, shallowRef } from 'vue'
+import {account,ticketKey,managedKey} from './platform'
 import { Capacitor } from '@capacitor/core'
 import { variantVersion, type Action, type RoomOptions, type RoomView, type Ticket } from './roomProtocol'
 export const native = Capacitor.isNativePlatform()
-const key='xiangqi.friend.v5'
+
 interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; version?:number; roomOptions?:boolean; error?:string }
 
-export function useFriendRoom(){
+export function useFriendRoom(managed=false){
+  const key=managed?managedKey:ticketKey
   const storage=native?localStorage:sessionStorage
   const view=shallowRef<RoomView>()
   const saved=ref<Ticket>()
@@ -46,7 +48,7 @@ export function useFriendRoom(){
     try {
       const result=await fetch(base()+'/api/room/'+path,{
         signal:controller.signal,cache:'no-store',redirect:'error',
-        ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),
+        ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,session:managed&&account&&base()===account.origin?account.token:undefined})}:{}),
       })
       const data:ResponseData=await result.json()
       if (result.status===410) forget()

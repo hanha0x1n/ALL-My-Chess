@@ -279,7 +279,7 @@ export function* candidates(g:Variant,only?:Op,at?:number){
       if(!combination(p,q))continue
       const a={op:'merge' as const,from,to:q.at}
       const next=transition(g,a)
-        if(next)yield {action:a,next}
+      if(next)yield {action:a,next}
     }
   }
 }

@@ -14,7 +14,7 @@ const types:Record<string,string>={
 const dir=process.env.CHESS_WEB_DIR||'dist'
 const port=Number(process.env.CHESS_ROOM_PORT||5180)
 if(!/^dist(?:-v[0-9]+)?$/.test(dir)||!Number.isInteger(port)||port<1024||port>65535)throw Error('房间服务路径或端口无效')
-const room=createRoom(true)
+const room=createRoom(true,process.env.CHESS_DB||'.platform/chess.sqlite')
 const server=createServer((req,res)=>room.handle(req,res,async()=>{
   const path=req.url?.split('?')[0]
   const name=path==='/'?'index.html':path?.slice(1)??''

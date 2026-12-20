@@ -10,7 +10,7 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 const headers = { 'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp' }
 export default defineConfig({
-  server:{headers},
+  server:{headers,fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/.platform/**']}},
   preview:{headers},
   // 服务跟随开发或预览进程启动，不会被编进浏览器或 APK。
   plugins: [vue(), {
@@ -29,7 +29,7 @@ export default defineConfig({
   }, {
     name: 'local-friend-room',
     configureServer(server) {
-      const rooms = createRoom()
+      const rooms = createRoom(false,'.platform/dev.sqlite')
       server.middlewares.use(rooms.handle)
       server.httpServer?.once('close', rooms.close)
     },

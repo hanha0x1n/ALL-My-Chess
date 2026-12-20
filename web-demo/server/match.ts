@@ -16,6 +16,7 @@ function requireThat(value:unknown, message:string): asserts value {
 }
 
 export class Guest {
+  uid?:string
   token = randomBytes(24).toString('hex')
   seen:number
   online = true
@@ -40,6 +41,9 @@ export class Room {
   seq=0
   rev=0
   round=1
+  managed=false
+  ranked=false
+  onResult?:(at:number)=>void
   phase:RoomView['phase']='waiting'
   window?:SkillWindow
   prepared?:Cast
@@ -136,6 +140,7 @@ export class Room {
     this.pending=undefined
     this.window=undefined;this.prepared=undefined
     this.phase='ended'
+    this.onResult?.(now)
   }
   view(guest:Guest,now:number):RoomView {
     const side=this.side(guest)
@@ -143,7 +148,7 @@ export class Room {
     const { trail:_, ...game }=current(this.match)
     // 客户端只按公开操作重建历史。整盘预设身份只保留在房间裁判，不传给任一端。
     const visible:typeof game=this.setup?{turn:game.turn,pieces:game.pieces,checked:game.checked,end:game.end,winner:game.winner,last:game.last}:game
-    return { setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
+    return { managed:this.managed, ranked:this.ranked, setup:this.setup,plays:this.setup?plays(this.match.history):undefined,seq:this.seq, rev:this.rev, now, round:this.round, side, host:this.host===guest,
       opponent:!other?'empty':other.online?'online':'offline',
       ready:(['red','black'] as const).filter(s=>this.players[s]?.ready),
       phase:this.phase, skillPhase:this.window?.phase,prepared:this.prepared,skillUntil:this.skillUntil, pending:this.pending, note:this.note, clock:this.clock,
@@ -169,9 +174,11 @@ export class Room {
       this.changed()
       return
     }
+    if(this.managed)requireThat(a.type!=='rematch','请回棋友大厅重新邀请或匹配')
+    if(this.ranked)requireThat(a.type!=='configure'&&a.type!=='ready'&&!(a.type==='ask'&&a.kind!=='draw'),'排位赛不可更改规则、暂停或悔棋')
     if (a.type==='leave') {
       requireThat(this.phase==='waiting' || this.phase==='ended','请先认输或结束对局')
-      if (guest===this.host) this.closed=true
+      if (this.managed||guest===this.host) this.closed=true
       else {
         // 再来一局可能交换过红黑。换客人时恢复房主执红，清空上一位的聊天。
         this.players={ red:this.host }

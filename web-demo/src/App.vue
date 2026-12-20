@@ -12,6 +12,8 @@ import { think, releaseEngine } from './engine'
 import { move } from './game'
 import { drawWarning } from './rules/adjudication'
 import { waitForMove } from './pace'
+import PlatformHub from './components/PlatformHub.vue'
+import {localKey,changeItem,rememberResult} from './platform'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -55,11 +57,13 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
+const hub=ref(false)
+const rememberResultOnce=rememberResult()
 const roomOptions=ref<RoomOptions>()
 const variant=ref<Launch>()
 const savedVariant=ref<{list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
 const canResume=ref(false)
-const variantKey='xiangqi.variant.v9'
+const variantKey=localKey('xiangqi.variant.v9')
 function refreshVariant(){
   variant.value=undefined;savedVariant.value=undefined;roomOptions.value=undefined
   try{canResume.value=!!localStorage.getItem(variantKey)}catch{canResume.value=false}
@@ -142,8 +146,14 @@ function store(key:string, value:string|null) {
 }
 function save() {
   if (!active.value) return
-  if (real.value.end) store(saveKey,null)
-  else store(saveKey,snapshot(live.value,clock.value,flipped.value))
+  if (real.value.end) {
+    store(localKey(saveKey),null)
+    try{
+      rememberResultOnce(real.value,{steps:stepsOf(live.value.history),fen:clock.value.fen,end:real.value.end,winner:real.value.winner},
+        clock.value.difficulty===undefined?'本机双人':'人机对战')
+    }catch{warning.value='本局未能归档，请检查设备空间'}
+  }
+  else store(localKey(saveKey),snapshot(live.value,clock.value,flipped.value))
 }
 let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
@@ -171,7 +181,9 @@ function show(kind?:Panel) {
 function changeOption(key:keyof Settings) {
   prefs.value[key] = !prefs.value[key]
   if (!prefs.value.sound) cancelPendingPlaces()
-  store(settingsKey,JSON.stringify(prefs.value))
+  if(store(localKey(settingsKey),JSON.stringify(prefs.value))){
+    try{changeItem('prefs',prefs.value)}catch{warning.value='同步队列写入失败'}
+  }
 }
 function clearBoardUI() {
   silence()
@@ -288,7 +300,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
-  if (friends.value || variant.value) return false
+  if (hub.value || friends.value || variant.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -315,10 +327,11 @@ function reconcile() {
 }
 let interval: number
 onMounted(()=>{
+  try{hub.value=sessionStorage.getItem('open-club')==='yes';sessionStorage.removeItem('open-club')}catch{/* 本机存储不可用时仍可选局 */}
   refreshVariant()
   try {
-    prefs.value = readSettings(localStorage.getItem(settingsKey))
-    const raw = localStorage.getItem(saveKey)
+    prefs.value = readSettings(localStorage.getItem(localKey(settingsKey)))
+    const raw = localStorage.getItem(localKey(saveKey))
     if (raw) {
       try { remember(restore(raw)); show('load') }
       catch { warning.value='旧棋谱无法恢复，请另开新局。' }
@@ -563,7 +576,8 @@ function returnToBoard() {
 <template>
   <VariantMatch v-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
-  <HomeScreen v-else-if="!active" :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
+  <PlatformHub v-else-if="hub" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
+  <HomeScreen @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
