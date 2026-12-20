@@ -22,3 +22,17 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+/public/engine/
+/dist-v6/
+/dist-v9/
+/dist-v991/
+/dist-v992/
+/dist-v993/
+/dist-v994/
+/dist-v995/
+/dist-v996/
+/dist-v910
+dist-v911/
+dist-v912/
+dist-v913/
+dist-v914/

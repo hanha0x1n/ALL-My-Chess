@@ -28,7 +28,7 @@ function between(board: Board, from: number, to: number) {
 }
 
 // 几何可达不考虑阵营。空点和有子的点对炮有不同意义。
-function reaches(board: Board, p: Piece, to: number, attack = false): boolean {
+export function reaches(board: Board, p: Piece, to: number, attack = false): boolean {
   const from = p.at
   if (from === to || !isPosition(from)) return false
   const x = col(to) - col(from), y = row(to) - row(from)

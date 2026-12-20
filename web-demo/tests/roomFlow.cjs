@@ -61,7 +61,7 @@ async function run(){
         }
       })
       await p.goto(apk && p===b?'https://localhost/':url)
-      await click(p,'好友联机')
+      await click(p,'联机对战')
       if(apk&&p===b){
         await p.locator('input[type=url]').fill('https://room.test')
         await click(p,'检测连接')
@@ -135,7 +135,7 @@ async function run(){
     await play(a,64,67)
     await both('共 1 手')
     await b.reload()
-    await click(b,'好友联机')
+    await click(b,'联机对战')
     await click(b,'重连上局')
     await see(b,'第 1 手 · 红方炮八平五')
     console.log('OK 双向对话、沙盘、拒绝及同意悔棋、暂停、刷新重连')
@@ -145,7 +145,22 @@ async function run(){
       await both('共 '+(++i)+' 手')
     }
     await both('红方胜 · 将死')
+    await Promise.all([a,b].map(async page=>{
+      await page.locator('.finale svg').waitFor()
+      assert.equal(await page.locator('video').count(),0)
+      await page.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
+      assert.match(await page.locator('video').getAttribute('src'),/battery.mp4/)
+    }))
     await shot(a,'result')
+    await a.keyboard.press('Escape')
+    await b.reload()
+    await click(b,'联机对战')
+    await click(b,'重连上局')
+    await b.locator('.finale svg').waitFor()
+    await b.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
+    await b.locator('.film').click()
+    assert.equal(await a.locator('.ending').count(),0)
+    console.log('OK 联机双方先绝杀后重炮，终局重连补播，另一端不重复')
     await click(a,'本局回放')
     await click(a,'下一步')
     await click(a,'沙盘')
@@ -161,8 +176,21 @@ async function run(){
     await see(b,'好友想再来一局')
     await click(b,'换边再战')
     await both('共 0 手')
-    await play(b,64,67)
-    await both('第 1 手 · 红方炮八平五')
+    // 换边后两端都要收到相同的真实落子，沙盘和实战走同一个入口。
+    const peers=[b,a]
+    for(const page of peers)await page.evaluate(()=>window.spoken=[])
+    const rescue=[[54,45],[25,43],[81,54],[43,41],[64,55],[41,36]]
+    for(const [i,[from,to]] of rescue.entries()){
+      await play(peers[i%2],from,to)
+      await both('共 '+(i+1)+' 手')
+    }
+    for(const page of peers)assert.deepEqual(await page.evaluate(()=>window.spoken),[])
+    await play(b,45,36);await both('共 7 手')
+    for(const page of peers){
+      await page.waitForFunction(()=>window.spoken.length)
+      assert.deepEqual(await page.evaluate(()=>window.spoken),['/voice/take.wav'])
+    }
+    console.log('OK 普通房换边后双方兵救俥不误报，吃炮均只实播吃')
     await click(a,'求和')
     await click(b,'同意')
     await both('和棋 · 双方同意和棋')
@@ -191,7 +219,7 @@ async function run(){
       await b.getByText('黑方胜 · 步时耗尽',{exact:true}).waitFor({timeout:20000})
       await a.context().setOffline(false)
       await a.reload()
-      await click(a,'好友联机')
+      await click(a,'联机对战')
       await click(a,'重连上局')
       await both('黑方胜 · 步时耗尽')
       await shot(a,'timeout')

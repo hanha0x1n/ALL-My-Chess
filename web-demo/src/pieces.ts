@@ -5,7 +5,24 @@ import { position, ROWS } from './coordinates.ts'
 export type Side = 'red' | 'black'
 export type PieceKind = 'rook' | 'horse' | 'elephant' | 'advisor' | 'general' | 'cannon' | 'pawn'
 
+// 合成时两枚原子各有借步，剩下的一手可任选一种走法。
+export type LoanKind='horse'|'rook'|'both'
+export const loanName=(kind:LoanKind)=>kind==='horse'?'马':kind==='rook'?'車':'马車'
+
 export interface Piece {
+  // 创造模式额外能力。暗子仅为无身份的占位符，揭开时才分配身份。
+  extra?: PieceKind
+  sources?: [number,number]
+  covered?: boolean
+  veilId?: number        // 揭开后保留原暗子编号，让棋盘能把暗面移到终点再换字。
+  shield?: number       // 剩余防护回合，首次抵挡时清空
+  bomb?: number         // 自爆前剩余的己方行动次数
+  lives?: number
+  bond?: number         // 殉情跟踪另一枚棋子的编号，不跟踪落点
+  loan?:{kind:LoanKind;turns:number} // 只在本方行动结束时扣次数
+  checkAs?:LoanKind // 借步落地后，借来的将军线路保留到对方应将
+  frozen?: number
+  muted?: number
   readonly id: number    // 同一局内不变，哪怕两个炮长得一样，也能分别跟踪。
   readonly side: Side
   readonly kind: PieceKind  // 规则判断用种类，例如将与帅同为 general。
@@ -47,5 +64,5 @@ export function opening(): Piece[] {
 // 只比较交换是否以小换大，不能代替将帅安全或判断有无合法回吃。
 const tier = { general:4, rook:3, horse:2, cannon:2, advisor:1, elephant:1, pawn:1 }
 export function tradesUp(attacker:Piece, target:Piece) {
-  return tier[attacker.kind] < tier[target.kind]
+  return (attacker.extra?3:tier[attacker.kind]) < (target.extra?3:tier[target.kind])
 }

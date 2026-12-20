@@ -2,10 +2,10 @@
 // 客户端只提交操作，绝不预先把试走写进正式棋谱。
 import { onUnmounted, ref, shallowRef } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import type { Action, RoomView, Ticket } from './roomProtocol'
+import { variantVersion, type Action, type RoomOptions, type RoomView, type Ticket } from './roomProtocol'
 export const native = Capacitor.isNativePlatform()
 const key='xiangqi.friend.v5'
-interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; error?:string }
+interface ResponseData { ticket?:Ticket; view?:RoomView; left?:boolean; service?:string; version?:number; roomOptions?:boolean; error?:string }
 
 export function useFriendRoom(){
   const storage=native?localStorage:sessionStorage
@@ -75,7 +75,8 @@ export function useFriendRoom(){
     if (run!==generation || !ticket) return
     poll=new AbortController()
     try {
-      const data=await request('watch',{...ticket,seq:view.value?.seq},poll)
+      // 连接恢复时立即要一份快照，避免等待长轮询的 8 秒超时。
+      const data=await request('watch',{...ticket,seq:connected.value?view.value?.seq:undefined},poll)
       if (run!==generation) return
       if (!data.view) throw Error()
       if (!connected.value) error.value=''
@@ -95,12 +96,18 @@ export function useFriendRoom(){
     error.value=''
     void watchRoom(++generation)
   }
-  async function enter(type:'create'|'join',code:string,password:string){
+  async function enter(type:'create'|'join',code:string,password:string,config?:RoomOptions){
     if (busy.value || saved.value) return
     busy.value=true
     error.value=''
     try {
-      const data=await request(type,{code,password})
+      // 旧服务会忽略玩法字段，创建前先确认支持，防止误开成普通棋局。
+      if(config){
+        const status=await request('status')
+        if((config.setup||config.untimed) && status.version!==variantVersion)throw Error('当前服务不支持特殊玩法，请使用新版房间服务')
+        if(!config.setup && !status.roomOptions)throw Error('请使用 v9.10 房间服务，以保留开局和时限')
+      }
+      const data=await request(type,{code,password,...config,variantVersion})
       if (!data.ticket || !data.view) throw Error('未收到席位，请检查服务地址')
       storage.setItem(key+'.server',base())
       storage.setItem(key,JSON.stringify(data.ticket))

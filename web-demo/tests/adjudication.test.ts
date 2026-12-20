@@ -175,17 +175,17 @@ test('R11 限着的将军计数按双方分别封顶十次，兵前进照计，�
   strictEqual(move(g,25,88)?.trail?.length,0)
 })
 
-test('R11 99 手无吃子可继续，第 100 手自动和，撤回历史不污染重算', () => {
-  const frames = quietLine(100)
-  strictEqual(frames[99]!.end,undefined)
-  const end = frames[100]!
+test('R11 179 手无吃子可继续，第 180 手自动和，撤回历史不污染重算', () => {
+  const frames = quietLine(180)
+  strictEqual(frames[179]!.end,undefined)
+  const end = frames[180]!
   strictEqual(end.end,'no-capture')
-  strictEqual(end.trail?.length,100)
+  strictEqual(end.trail?.length,180)
   deepStrictEqual(replay(stepsOf(frames)).at(-1),end)
 })
 
-test('R11 将死优先于第 100 手限着，边界吃子清零', () => {
-  const trail: TurnRecord[] = Array.from({ length: 99 }, (_, i) => ({
+test('R11 将死优先于第 180 手限着，边界吃子清零', () => {
+  const trail: TurnRecord[] = Array.from({ length: 179 }, (_, i) => ({
     before: 'unique' + i, side: i % 2 ? 'red' : 'black', check: false, chased: [],
   }))
   const beforeMate = play(start(), redMate.slice(0, -2)).at(-1)!
@@ -196,7 +196,7 @@ test('R11 将死优先于第 100 手限着，边界吃子清零', () => {
   const capture = move({ ...beforeCapture, trail }, 25, 88)!
   strictEqual(capture.end, undefined)
   deepStrictEqual(capture.trail, [])
-  strictEqual(trail.length, 99)
+  strictEqual(trail.length, 179)
 })
 
 test('R11 过河卒会被捉，兵追马豁免，假根不能解除追捉', () => {

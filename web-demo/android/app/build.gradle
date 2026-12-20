@@ -13,11 +13,19 @@ android {
     namespace = "com.allmychess.demo"
     compileSdk = rootProject.ext.compileSdkVersion
     // 安装包版本与开发里程碑分开维护。
+    // 原生引擎以只读可执行文件随安装器解包，权重与网页共用一份。
+    sourceSets { main { jniLibs.srcDir 'build/generated/pikafish/jniLibs' } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libpikafish.so']
+        }
+    }
     defaultConfig {
         applicationId "com.allmychess.demo"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 26
-        versionName "5.15.1"
+        versionCode 40
+        versionName "9.14"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -55,3 +63,8 @@ try {
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
+tasks.register('preparePikafish', Exec) {
+    workingDir rootProject.file('..')
+    commandLine 'node', 'tools/engine.mjs', '--android'
+}
+preBuild.dependsOn 'preparePikafish'

@@ -13,8 +13,8 @@
 | 棋盘与按钮 | BoardGrid.vue、BoardActions.vue 等内联 SVG 与样式 | 无外部图片请求 |
 | 拿起、落下、悔棋 | pieceSound.ts 通过 Web Audio 合成，回放复用 | 无音频设备或权限时静音继续 |
 | 吃子、将军等语音与音乐 | public/voice 下 26 段战术与杀法语音，另有 4 段快捷对话，共 30 段本地合成 WAV，public/river.mp3 为原创五声音阶循环，默认关闭音乐 | 保留局面和文字反馈 |
-| 通用绝杀 | Finale.vue 内联图形和动画，可跳过，到时结算 | 禁用动画也会结算 |
-| 专属杀法视频 | public/finales 下 6 段原创 MP4，按杀法键名取用 | 播放失败转通用绝杀，跳过、超时均可结算 |
+| 通用绝杀 | ChessBoard.vue 按将死局面触发 MateScene.vue，先播放 Finale.vue 特效 | 禁用动画也会结算 |
+| 专属杀法视频 | public/finales 下 6 段原创 MP4，按杀法键名取用 | 特效后播放。失败时显示杀法文字，跳过、超时均可结算 |
 
 棋子图分两行，每行七列。上黑下红，依次为车、马、象、士、将、炮、兵。替换时同步更新两种分辨率。public/icons.svg 和 favicon.svg 为模板遗留，当前对局没有引用。
 

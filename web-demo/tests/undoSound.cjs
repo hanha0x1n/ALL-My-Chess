@@ -23,6 +23,7 @@ async function run() {
           start.call(this,when)
           window.events.push(Math.round(this.buffer.duration * 1000))
           window.lastSound = this.buffer
+          window.lastStart = {context:this.context,when}
         }
         proto.stop = function () {
           stop.call(this)
@@ -30,7 +31,7 @@ async function run() {
         }
       })
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
-      await page.getByRole('button',{name:'开始对局'}).click()
+      await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
       const hit = locator => touch ? locator.tap() : locator.click()
       const at = n => hit(page.locator('[data-at="'+n+'"]'))
       const undo = page.getByRole('button',{name:'悔棋'})
@@ -57,7 +58,8 @@ async function run() {
       if (process.argv[3] && !touch) fs.writeFileSync(process.argv[3], JSON.stringify(sample))
       await disabled()
       await at(64); await at(67); await at(25); await at(88)
-      await page.waitForTimeout(280)
+      // 25 到 88 的落子声要等 340 毫秒。以音频时钟为准，避免在尚未起音时撤销。
+      await page.waitForFunction(()=>window.lastStart.context.currentTime>=window.lastStart.when)
       await events()
       await hit(undo); await hit(undo)
       assert.deepEqual(await events(),[140,140])

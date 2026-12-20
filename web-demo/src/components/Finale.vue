@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
-const emit = defineEmits<{ done: [] }>()
+const emit = defineEmits<{ done: []; skip: [] }>()
 const overlay = ref<HTMLButtonElement>()
 let timer: number
 onMounted(() => {
@@ -17,7 +17,7 @@ onUnmounted(() => window.clearTimeout(timer))
 
 <template>
   <button ref="overlay" type="button" class="finale" aria-label="绝杀，点击跳过"
-    @click="emit('done')" @keydown.esc.prevent="emit('done')">
+    @click="emit('skip')" @keydown.esc.stop.prevent="emit('skip')">
     <svg viewBox="0 0 440 240" aria-hidden="true">
       <defs>
         <linearGradient id="gold" x2="0" y2="1">

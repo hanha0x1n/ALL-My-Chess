@@ -5,58 +5,111 @@ import { native, useFriendRoom } from '../friendRoom'
 import { presets, type Settings } from '../localMatch'
 import { labels } from '../game'
 import { opposite } from '../rules/movement'
+import VariantMatch from './VariantMatch.vue'
+import {blank,special,summary,validateSetup,type Setup} from '../variant'
+import {roomMode,phrases,type RoomOptions} from '../roomProtocol'
+import HomeScreen from './HomeScreen.vue'
+import RoomModes from './RoomModes.vue'
 import FriendMatch from './FriendMatch.vue'
 import ChessBoard from './ChessBoard.vue'
-defineProps<{prefs:Settings}>()
+const props=defineProps<{prefs:Settings;initial?:RoomOptions}>()
 const emit=defineEmits<{back:[]}>()
 const {view,saved,address,error,busy,connected,service,skew,probe,enter,act,reconnect,forget}=useFriendRoom()
 const joining=ref(false)
+const expanded=ref(false)
 const code=ref('')
 const password=ref('')
-const preset=ref(0)
+// 候场时由房主选定本局时限。入座后两端都采用服务器保存的值。
+function withTiming(options:RoomOptions):RoomOptions{
+  const untimed=!props.prefs.timedVariants&&!!(options.setup||options.fen)
+  return {...options,untimed,preset:untimed?0:options.preset}
+}
+const draft=ref<RoomOptions>(withTiming({...props.initial,preset:props.initial?.preset??0}))
+const editor=ref<{mode:'create'|'custom';setup:Setup;fen?:string}>()
+function editMode(mode:'create'|'custom'){
+  const s=draft.value.setup
+  editor.value={mode,setup:s?.veil==='none'?validateSetup(s):blank(),fen:draft.value.fen}
+}
+function applyEditor(setup:Setup,fen?:string){
+  draft.value=withTiming({preset:draft.value.preset,setup:special(setup)?setup:undefined,fen})
+  moves.value='';editor.value=undefined;error.value=''
+}
+function select(options:RoomOptions){
+  if(options.setup||options.fen||options.preset===draft.value.preset)moves.value=''
+  draft.value=withTiming(options)
+  error.value=''
+}
 const moves=ref('')
 const confirming=ref(false)
 const ready=computed(()=>view.value?.ready.includes(view.value.side))
 const rule=computed(()=>presets[view.value?.clock.preset??0]!)
 const initial=computed(()=>view.value?.opening.map(m=>m.from+'-'+m.to).join(' ')??'')
-const dirty=computed(()=>view.value?.host && (moves.value.trim()!==initial.value || preset.value!==view.value.clock.preset))
-watch(()=>view.value?.round,()=>{
-  preset.value=view.value?.clock.preset??0
+// 聊天和在线状态也会刷新 view，只有服务端配置变化才覆盖房主的编辑。
+const applied=computed<RoomOptions>(()=>({untimed:!!view.value?.clock.untimed,preset:view.value?.clock.preset??0,setup:view.value?.setup,fen:view.value?.fen}))
+const signature=(q:RoomOptions)=>JSON.stringify([q.preset,q.setup,q.fen,!!q.untimed])
+const dirty=computed(()=>view.value?.host && (moves.value.trim()!==initial.value || signature(draft.value)!==signature(applied.value)))
+function restore(){
+  draft.value=applied.value
   moves.value=initial.value
-  confirming.value=false
-  password.value=''
+  error.value=''
+}
+watch(()=>view.value&&JSON.stringify([view.value.round,view.value.phase,signature(applied.value),initial.value]),()=>{
+  if(view.value)restore()
+  if(view.value?.phase!=='waiting')expanded.value=false
+  editor.value=undefined;confirming.value=false;password.value=''
 })
-function configure(){
+async function seat(){
+  const q=draft.value
+  await enter(joining.value?'join':'create',code.value,password.value,!joining.value&&(q.setup||q.fen||q.preset)?q:undefined)
+}
+async function configure(){
   const lines=moves.value.trim()?moves.value.trim().split(/\s+/):[]
   if (!lines.every(x=>/^\d{1,2}-\d{1,2}$/.test(x))) { error.value='每手用起点-终点，手与手之间用空格'; return }
   const opening=lines.map(line=>{
     const [from,to]=line.split('-').map(Number)
     return {from:from!,to:to!}
   })
-  void act({type:'configure',preset:preset.value,opening})
+  if(await act({type:'configure',...draft.value,opening}))restore()
 }
+// 同一入口收听双方的新快捷语音。重连时不补播聊天历史。
+let chatAudio:HTMLAudioElement|undefined
+watch(view,(r,old)=>{
+  const msg=r?.messages.at(-1)
+  if(!old||!msg||msg.id===old.messages.at(-1)?.id||!props.prefs.voice||document.hidden)return
+  const i=phrases.findIndex(p=>p===msg.text)
+  if(i<0)return
+  chatAudio??=new Audio()
+  chatAudio.src='/voice/chat'+i+'.wav'
+  void chatAudio.play().catch(()=>{})
+})
+function visibility(){if(document.hidden)chatAudio?.pause()}
 function back(e:Event){
-  if ((e instanceof KeyboardEvent && e.key!=='Escape') || (view.value && view.value.phase!=='waiting')) return
+  if (editor.value||e.defaultPrevented||(e instanceof KeyboardEvent && e.key!=='Escape') || (view.value && view.value.phase!=='waiting')) return
   e.preventDefault()
   if (!busy.value) emit('back')
 }
 onMounted(()=>{
+  document.addEventListener('visibilitychange',visibility)
   if (!native || address.value) void probe()
   window.addEventListener('chess-back',back)
   window.addEventListener('keydown',back)
 })
 onUnmounted(()=>{
+  document.removeEventListener('visibilitychange',visibility);chatAudio?.pause()
   window.removeEventListener('chess-back',back)
   window.removeEventListener('keydown',back)
 })
 </script>
 
 <template>
-  <FriendMatch v-if="view && view.phase!=='waiting'" :room="view" :code="saved?.code??''" :prefs="prefs" :connected="connected"
+  <HomeScreen v-if="editor" :room-editor="editor" :timed-variants="prefs.timedVariants" @close-editor="editor=undefined" @apply-editor="applyEditor"/>
+  <VariantMatch v-else-if="view?.setup && view.phase!=='waiting'" :key="view.round" :launch="{setup:view.setup,fen:view.fen,preset:view.clock.preset,black:view.side==='black'}"
+    :room="view" :code="saved?.code" :prefs="prefs" :connected="connected" :busy="busy" :skew="skew" :error="error" :act="act" @reconnect="reconnect" @back="emit('back')"/>
+  <FriendMatch v-else-if="view && view.phase!=='waiting'" :room="view" :code="saved?.code??''" :prefs="prefs" :connected="connected"
     :busy="busy" :skew="skew" :error="error" :act="act" @reconnect="reconnect" @back="emit('back')"/>
   <div v-else class="lobby" :class="{seated:view}">
     <div v-if="view" class="preview">
-      <ChessBoard :game="view.game" :selected="null" :playing="true" :show-lights="false" :flipped="view.side==='black'"/>
+      <ChessBoard view="preview" :game="view.game" :selected="null" :playing="true" :show-lights="false" :flipped="view.side==='black'"/>
     </div>
     <div class="paper">
       <div class="top"><h2><span class="stamp">弈</span>好友联机</h2>
@@ -76,20 +129,21 @@ onUnmounted(()=>{
           <button class="primary wide" @click="reconnect">重连上局</button>
           <button class="link wide" @click="confirming=true">忘记本机席位</button>
           <div v-if="confirming" class="row">
-            <p>清除后无法找回这个席位，正在进行的对局仍会计时。</p>
+            <p>清除后无法找回这个席位，进行中的对局不会暂停。</p>
             <button @click="confirming=false">取消</button><button @click="forget(); confirming=false">确认清除</button>
           </div>
         </template>
-        <form v-else @submit.prevent="enter(joining?'join':'create',code,password)">
+        <form v-else @submit.prevent="seat">
           <div class="row">
             <button type="button" :aria-pressed="!joining" @click="joining=false">创建房间</button>
             <button type="button" :aria-pressed="joining" @click="joining=true">加入房间</button>
           </div>
           <label v-if="joining">房间号<input v-model.trim="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="四位数字"></label>
+          <RoomModes v-if="!joining" :options="draft" :disabled="busy" @change="select" @edit="editMode"/>
           <label>房间密码<input v-model="password" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="四位数字，可用零开头"></label>
           <button :disabled="busy" class="primary wide">{{joining?'入座':'开一桌'}}</button>
         </form>
-        <p class="tip">临时房间仅在服务运行期间保留。对局断线照常计时，请用原窗口重连。</p>
+        <p class="tip">临时房间仅在服务运行期间保留。限时对局断线照常计时，请用原窗口重连。</p>
       </template>
       <template v-else>
         <div class="statusline">房间号 <strong>{{saved?.code}}</strong>
@@ -101,14 +155,22 @@ onUnmounted(()=>{
             <small>{{view.ready.includes(s)?'已准备':'未准备'}}</small>
           </span>
         </div>
-        <p class="muted">{{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</p>
-        <p class="muted">{{initial?'指定开局 · '+initial:'标准开局 · 红方先行'}}</p>
-        <details v-if="view.host">
+        <p class="muted">{{roomMode(view)}} · <template v-if="view.clock.untimed">不限时</template><template v-else>{{rule.name}} · 局 {{rule.minutes}} 分 · 首手 {{rule.opening}} 秒 · 步 {{rule.seconds}} 秒</template></p>
+        <p class="muted">{{view.fen?'自定义棋局 · '+labels[view.game.turn]+'先行':initial?'指定开局 · '+initial:view.setup?'红方先行':'标准开局 · 红方先行'}}</p>
+        <p v-if="view.setup?.veil==='none'" class="tip">{{summary(view.setup)}}</p>
+        <p v-else-if="view.setup" class="tip">{{view.setup.veil==='mixed'?'双方暗子混排':'双方各自混排'}}，按原位行棋，走后揭开。</p>
+        <details v-if="view.host" :open="expanded" @toggle="expanded=($event.target as HTMLDetailsElement).open">
           <summary>房主设置</summary>
-          <div class="row"><button v-for="(r,i) in presets" :key="i" :aria-pressed="preset===i" @click="preset=i">{{r.name}}</button></div>
-          <label>起始棋谱 · 留空恢复标准开局<input v-model="moves" placeholder="64-67 1-20"></label>
-          <p class="tip">从左上到右下编号 0～89，按完整回合填写，最多 80 手。</p>
-          <button class="wide" :disabled="busy||!connected||!dirty" @click="configure">应用设置</button>
+          <p v-if="ready" class="tip">请先取消准备再编辑玩法。</p>
+          <RoomModes :options="draft" :disabled="busy||!connected||!!ready" @change="select" @edit="editMode"/>
+          <template v-if="!draft.setup&&!draft.fen">
+            <label>起始棋谱 · 留空恢复标准开局<input v-model="moves" :disabled="busy||!connected||!!ready" placeholder="64-67 1-20"></label>
+            <p class="tip">从左上到右下编号 0～89，按完整回合填写，最多 80 手。</p>
+          </template>
+          <div class="row">
+            <button :disabled="busy||!connected||!dirty||!!ready" @click="configure">应用设置</button>
+            <button v-if="dirty" :disabled="busy" @click="restore">放弃修改</button>
+          </div>
         </details>
         <p class="tip">{{dirty?'请应用设置后再准备':view.note||'把房间号告诉好友，双方准备后开局。'}}</p>
         <button class="primary wide" :disabled="busy||!connected||!!dirty" @click="act({type:'ready'})">{{ready?'取消准备':'准备'}}</button>
@@ -122,8 +184,8 @@ onUnmounted(()=>{
   </div>
 </template>
 <style scoped>
-.lobby {display:grid;align-items:center;width:min(94vw,440px);gap:26px}
-.seated {width:min(95vw,1060px);grid-template-columns:minmax(0,1.25fr) minmax(342px,1fr)}
+.lobby {display:grid;align-items:center;width:min(94vw,472px);gap:26px}
+.seated {width:min(95vw,1060px);grid-template-columns:minmax(0,1.25fr) minmax(358px,1fr)}
 .preview {width:min(100%,72svh);justify-self:center}
 .paper {background:linear-gradient(120deg,#fffdf3fa,#fff7e6f2),url('/mountains.jpg') top/cover;border-radius:16px;border:1px solid #bea77e;outline:1px solid #bc935477;outline-offset:-8px;padding:clamp(22px,3vw,36px);box-shadow:0 16px 42px #0c302b32;min-width:0}
 .top,.statusline,.row,.seats,h2 {display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -148,5 +210,5 @@ input {width:100%;border:1px solid #ae936180;background:#fffdf7;border-radius:7p
 .black {color:#162128}
 .ok {color:#167054}
 [role=alert] {margin-top:12px}
-@media(max-width:760px),(orientation:portrait){.seated {width:min(94vw,440px);grid-template-columns:1fr;gap:14px}.preview {width:min(100%,33svh)}}
+@media(max-width:760px),(orientation:portrait){.seated {width:min(94vw,472px);grid-template-columns:1fr;gap:14px}.preview {width:min(100%,33svh)}}
 </style>
