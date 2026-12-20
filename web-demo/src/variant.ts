@@ -132,6 +132,11 @@ export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
 // 一手只接受一种操作。回放仅能使用当手已经公开的暗子编号，房间不能指定揭子结果。
 type Resolution='live'|'replay'
 export function previewAction(g:Variant,a:Play){return transition(g,a)}
+
+// 只在宿主检查最终候选。公开局面允许的走法，揭出对方棋子后可能送将。
+export function legalSuggestion(game:Variant,play?:Play):Play|undefined{
+  return play&&previewAction(game,play)?play:actions(game).next().value
+}
 function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|undefined{
   if(g.end||!a||!isPosition(a.from)||!isPosition(a.to)||a.before!==undefined||a.skill!==undefined)return
   const {op,from,to}=a,side=g.turn,enemy=opposite(side),rules=g.rules

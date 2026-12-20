@@ -3,7 +3,7 @@ import type {Piece,Side} from './pieces.ts'
 import {opposite} from './rules/movement.ts'
 import {exposed} from './tacticalBoard.ts'
 import {goalOutcome,progress} from './variantGoals.ts'
-import { candidates, actions, afterSkill,beforeChoices,casts,type Cast, type Play, type Variant } from './variant.ts'
+import { legalSuggestion,candidates, actions, afterSkill,beforeChoices,casts,type Cast, type Play, type Variant } from './variant.ts'
 const values={general:0,rook:90,cannon:46,horse:44,elephant:23,advisor:21,pawn:13}
 const win=100000
 export const budgets=[50,90,180,350,580]
@@ -86,7 +86,7 @@ export function analyseVariant(game:Variant,difficulty:number,limits:Limits={}){
   }
   return result(best??initial)
 }
-export function chooseVariant(g:Variant,level:number){return analyseVariant(g,level).action}
+export function chooseVariant(g:Variant,level:number){return legalSuggestion(g,analyseVariant(g,level).action)}
 
 // 先用局面评分挑选着法，落子后再评估技能。只从合法目标中挑选，效果不佳可跳过。
 export function chooseBefore(g:Variant):Cast|undefined{

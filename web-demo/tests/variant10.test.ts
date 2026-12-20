@@ -1,7 +1,7 @@
 // 比较普通与变体、限时中断、暗子隔离、特殊目标与实战。只在宿主执行真实落子。
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {begin,blank,advance,actions,candidates,groups,previewAction} from '../src/variant.ts'
+import {begin,blank,advance,actions,candidates,groups,legalSuggestion,previewAction} from '../src/variant.ts'
 import {analyseVariant,evaluate,chooseBefore,chooseCast} from '../src/variantAI.ts'
 import {redMate} from './positions.ts'
 import {afterSkill,beforeSkill} from '../src/variant.ts'
@@ -67,4 +67,17 @@ test('五档人机实战，可叠加、施法及揭面，宿主逐手复核',()=
  }
  console.log({count,limited,fallback,max,mean:total/count})
  assert.ok(count>=3)
+})
+
+test('纯揭棋平中炮实际翻出黑車会送将，宿主须替换公开候选',()=>{
+ const deal=Array<number>(90).fill(-1)
+ for(const p of opening())if(p.kind!=='general')deal[p.at]=p.id
+ ;[deal[0],deal[64]]=[deal[64]!,deal[0]!]
+ const g=begin({...blank(),veil:'mixed'},undefined,deal)
+ const a={op:'walk' as const,from:64,to:67}
+ assert.ok(previewAction({...g},a))
+ assert.equal(advance(g,a),undefined)
+ const legal=legalSuggestion(g,a)!
+ assert.ok(legal&&advance(g,legal))
+ assert.equal(legal.draw,undefined)
 })

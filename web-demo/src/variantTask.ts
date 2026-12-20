@@ -1,5 +1,5 @@
 // 变体人机与支招共用 Worker。换边、改选、离局时中止旧请求，超时采用合法行动。
-import {actions,previewAction,type Play,type Variant} from './variant'
+import {legalSuggestion,type Play,type Variant} from './variant'
 
 export function searchVariant(game:Variant,level:number,signal:AbortSignal){
   return new Promise<Play|undefined>(resolve=>{
@@ -14,8 +14,7 @@ export function searchVariant(game:Variant,level:number,signal:AbortSignal){
       signal.removeEventListener('abort',abort)
       worker?.terminate()
       // Worker 只见公开棋盘。混排落点仍需本机复核，不能因暗子归属导致送将或卡住。
-      const legal=play&&previewAction(game,play)
-      resolve(signal.aborted?undefined:legal?play:actions(game).next().value)
+      resolve(signal.aborted?undefined:legalSuggestion(game,play))
     }
     signal.addEventListener('abort',abort,{once:true})
     try{
