@@ -257,6 +257,10 @@ export function repeatCheck(g:Variant,a:Play){
 
 // 棋盘只枚举行棋和合成。行棋前的借步已计入当前棋子的走法。
 export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
+  for(const option of candidates(g,only,at))yield option.action
+}
+// 同时返回试走快照。搜索直接使用它，避免对同一候选重复验将和结算技能。
+export function* candidates(g:Variant,only?:Op,at?:number){
   if(g.end)return
   const merging=(!only||only==='merge')&&g.rules.flags.some(k=>Object.hasOwn(combos,k))
   const b=boardOf(g.pieces)
@@ -267,13 +271,15 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
       for(let to=0;to<90;to++){
         if(path(p,to,b,g.rules,g.ply)===undefined)continue
         const a={op:'walk' as const,from,to}
-        if(transition(g,a))yield a
+        const next=transition(g,a)
+        if(next)yield {action:a,next}
       }
     }
     if(merging)for(const q of g.pieces){
       if(!combination(p,q))continue
       const a={op:'merge' as const,from,to:q.at}
-      if(transition(g,a))yield a
+      const next=transition(g,a)
+        if(next)yield {action:a,next}
     }
   }
 }

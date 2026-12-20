@@ -4,10 +4,10 @@ import {actions,previewAction,type Play,type Variant} from './variant'
 export function searchVariant(game:Variant,level:number,signal:AbortSignal){
   return new Promise<Play|undefined>(resolve=>{
     if(signal.aborted)return resolve(undefined)
-    let worker:Worker|undefined,done=false
+    let worker:Worker|undefined,done=false,latest:Play|undefined
     const fallback=setTimeout(()=>finish(),3000)
     function abort(){finish()}
-    function finish(play?:Play){
+    function finish(play=latest){
       if(done)return
       done=true
       clearTimeout(fallback)
@@ -20,7 +20,10 @@ export function searchVariant(game:Variant,level:number,signal:AbortSignal){
     signal.addEventListener('abort',abort,{once:true})
     try{
       worker=new Worker(new URL('./variant.worker.ts',import.meta.url),{type:'module'})
-      worker.onmessage=e=>finish(e.data)
+      worker.onmessage=({data})=>{
+        latest=data.action??latest
+        if(data.done)finish()
+      }
       worker.onerror=()=>finish()
       worker.postMessage(JSON.parse(JSON.stringify({game,level})))
     }catch{finish()}
