@@ -8,7 +8,7 @@ import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
 import {localKey,rememberResult} from '../platform'
-import {chooseCast,chooseBefore} from '../variantAI'
+import {chooseCast} from '../variantAI'
 import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,blastWarning,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
@@ -23,7 +23,7 @@ import {searchVariant} from '../variantTask'
 import {waitForMove} from '../pace'
 
 const props=defineProps<{launch:Launch;prefs:Settings;room?:RoomView;busy?:boolean;connected?:boolean;skew?:number;error?:string;code?:string
-  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{list:Play[];clock:Clock;deal?:Deal;skillPhase?:SkillPhase;skillUntil?:number;prepared?:Cast}}>()
+  act?:(action:Action)=>Promise<boolean|undefined>;saved?:{timing?:number;list:Play[];clock:Clock;deal?:Deal;skillPhase?:SkillPhase;skillUntil?:number;prepared?:Cast}}>()
 const emit=defineEmits<{back:[];reconnect:[]}>()
 const storeKey=localKey('xiangqi.variant.v9')
 const archive=rememberResult()
@@ -32,7 +32,7 @@ const standardClock=()=>({...newClock(l.preset,l.black,Date.now(),l.untimed),fen
 const clock=ref(props.saved?.clock??standardClock())
 
 const mine=ref<Side>(props.room?.side??(clock.value.startBlack?'black':'red'))
-const history=shallowRef<Variant[]>(variantReplay(l.setup,l.fen,props.saved?.list??[],props.room?null:(props.saved?.deal??undefined)))
+const history=shallowRef<Variant[]>(variantReplay(l.setup,l.fen,props.saved?.list??[],props.room?null:(props.saved?.deal??undefined),!!props.saved&&!props.saved.timing))
 const real=computed(()=>history.value.at(-1)!)
 const trial=shallowRef<Variant[]>()
 const cursor=ref<number>()
@@ -70,9 +70,8 @@ function startTurn(sim:boolean,at:number){
   const stage=sim?trialWindow:localWindow
   stage.value=undefined
   if(board.end)return
-  if(!sim&&bot.value){
-    pre.value=chooseBefore(board)
-  }else stage.value=openWindow(board,'before',at,untimed.value)
+  // 电脑的走前技能由 Worker 和具体着法一起选择，等待期间不改变棋盘。
+  if(sim||!bot.value)stage.value=openWindow(board,'before',at,untimed.value)
   if(!sim){
     if(stage.value)pause(clock.value,at)
     else resume(clock.value,at)
@@ -192,10 +191,10 @@ function save(){
   try{
     if(real.value.end){
       localStorage.removeItem(storeKey)
-      archive(real.value,{fen:l.fen,setup:l.setup,plays:plays(history.value),end:real.value.end,winner:real.value.winner},
+      archive(real.value,{timing:real.value.rules.legacyTiming?undefined:2,fen:l.fen,setup:l.setup,plays:plays(history.value),end:real.value.end,winner:real.value.winner},
         l.level===undefined?'本机双人':'变体人机')
     }
-    else localStorage.setItem(storeKey,JSON.stringify({launch:l,clock:clock.value,skillPhase:localWindow.value?.phase,skillUntil:localWindow.value?.until,prepared:localPre.value,list:plays(history.value),deal:dealOf(real.value)}))
+    else localStorage.setItem(storeKey,JSON.stringify({timing:real.value.rules.legacyTiming?undefined:2,launch:l,clock:clock.value,skillPhase:localWindow.value?.phase,skillUntil:localWindow.value?.until,prepared:localPre.value,list:plays(history.value),deal:dealOf(real.value)}))
   }catch{say('无法保存本局，请检查本机存储')}
 }
 function back(force=false){
@@ -270,11 +269,12 @@ function perform(a:Play,automatic=false){
   const before=simulated?shown.value:liveBoard.value
   tick()
   if(simulated&&!trial.value||!simulated&&(liveBoard.value!==before||real.value.end||frozen.value||localWindow.value))return
-  if(a.op==='walk'&&blockedCannonShot(before,a.from,a.to))return say('开局前 5 手不能炮打马，第 6 手起解除')
+  if(a.op==='walk'&&blockedCannonShot(before,a.from,a.to))return say(before.rules.legacyTiming?'旧局前 5 手不能炮打马':'开局前 5 回合不能炮打马，第 11 手起解除')
   const source=before.pieces.find(p=>p.at===a.from)
   if(a.op==='merge'&&before.pieces.some(p=>(p.at===a.from||p.at===a.to)&&!inHomeHalf(p)))return say('过河棋子不能参与合成')
   if(a.op==='walk'&&source?.muted&&before.pieces.some(p=>p.at===a.to))return say('禁吃中，还剩 '+source.muted+' 回合')
-  if(danger.value&&before.pieces.some(p=>p.side===before.turn&&p.bomb===1)&&!previewAction(before,a)&&previewAction({...before,pieces:before.pieces.map(p=>p.bomb===1?{...p,bomb:2}:p)},a))return say('这一步自爆后会露将，请先解围')
+  if(before.pieces.some(p=>p.bomb===1)&&!previewAction(before,a)&&
+    previewAction({...before,pieces:before.pieces.map(p=>p.bomb===1?{...p,bomb:2}:p)},a))return say('这一步自爆后会露将，请先解围')
   if(repeatCheck(before,a))return say('长将请变招，本次将军局面已经出现过')
   if(!simulated&&props.room){
     if(allowed.value){resetUI();void props.act?.({type:'variant',play:a})}
@@ -286,7 +286,7 @@ function perform(a:Play,automatic=false){
   const pre=simulated?trialPre:localPre
   pre.value=undefined
   if(automatic&&canCast(next)){
-    const choice=chooseCast(next)
+    const choice=chooseCast(next,l.level)
     if(choice)next=afterSkill(next,choice)??next
   }
   if(simulated)trial.value=[...trial.value!,next]
@@ -389,7 +389,7 @@ async function suggest(){
   const task=new AbortController()
   adviceRequest=task
   say('正在计算建议…')
-  const step=await searchVariant(g,3,task.signal)
+  const step=await searchVariant(g,4,task.signal)
   if(task.signal.aborted||shown.value!==g)return
   adviceRequest=undefined
   if(!step||step.op==='open')return say('没有可用行动')
@@ -416,10 +416,14 @@ watch(()=>!localWindow.value&&!props.room&&bot.value&&!frozen.value&&visible.val
   if(!g)return
   const ctrl=new AbortController(),started=performance.now()
   clean(()=>ctrl.abort())
-  void searchVariant(liveBoard.value,l.level!,ctrl.signal).then(async next=>{
+  void searchVariant(liveBoard.value,l.level!,ctrl.signal,true).then(async next=>{
     if(!next||ctrl.signal.aborted)return
     await waitForMove(g,started,ctrl.signal,time.value.remaining)
-    if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value)perform(next,true)
+    if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value){
+      const {before,...move}=next
+      if(before)localPre.value=before
+      perform(move,true)
+    }
   })
 },{immediate:true})
 function deviceBack(e:Event){

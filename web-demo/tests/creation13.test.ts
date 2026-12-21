@@ -247,10 +247,10 @@ test('暗子被自爆波及，只有阵亡者公开身份，可复活，重放�
   const g=begin({...blank(),veil:'camp',flags:['bomb','revive']},undefined,deal)
   const a=afterSkill(walk(g,82,63),{op:'bomb',from:63,to:63})!
   const line=[g,a]
-  for(const [from,to] of [[27,36],[56,47],[29,38],[58,49],[31,40],[60,51],[33,42],[62,53],[35,44]] as const)
+  for(const [from,to] of [[27,36],[56,47],[29,38],[58,49],[31,40],[60,51],[33,42],[62,53]] as const)
     line.push(walk(line.at(-1)!,from,to))
   const prev=line.at(-1)!
-  const last={op:'walk',from:88,to:69} as const
+  const last={op:'walk',from:35,to:44} as const
   assert.equal(previewAction(prev,last)?.action?.burstLosses,undefined)
   const final=advance(prev,last)!
   const victims=final.action!.burstLosses!
@@ -259,8 +259,10 @@ test('暗子被自爆波及，只有阵亡者公开身份，可复活，重放�
   assert.equal(final.pool.length,final.pieces.filter(p=>p.covered).length)
   assert.ok(!advance(prev,{...last,burstLosses:victims}))
   assert.ok(!advance(prev,{...final.action!,burstLosses:[]},true))
-  const revival=[...casts(final,'revive')].find(c=>c.id===deal[64])!
-  const restored=afterSkill(final,revival)!
+  line.push(final)
+  const next=walk(final,88,69)
+  const revival=[...casts(next,'revive')].find(c=>c.id===deal[64])!
+  const restored=afterSkill(next,revival)!
   assert.equal(at(restored,revival.to)?.kind,'cannon')
   line.push(restored)
   replay(line)

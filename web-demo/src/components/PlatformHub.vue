@@ -43,7 +43,7 @@ function refresh(){data.value=entries();emit('prefs',localStorage.getItem(localK
 function review(g:Archive){
   try{
     const r=g.record
-    frames.value=r.setup?variantReplay(r.setup,r.fen,r.plays??[],null):replay([...(r.opening??[]),...r.steps??[]],r.fen?fromFen(r.fen):undefined)
+    frames.value=r.setup?variantReplay(r.setup,r.fen,r.plays??[],null,!r.timing):replay([...(r.opening??[]),...r.steps??[]],r.fen?fromFen(r.fen):undefined)
     selected.value=g;step.value=frames.value.length-1;note.value=String(value('note.'+g.id)??'')
     error.value=''
   }catch{error.value='无法还原这局棋，原记录已保留'}

@@ -93,9 +93,10 @@ function route(p:Piece,to:number,b:Board,s:Setup){
   }
 }
 // 仅限制有炮座的直接吃马。暗子看原位，合成子看两种身份，車炮的直吃不受限。
-export const horseBanPlies=5
+// 双方各走一次为一回合。旧记录按原来五手的限制重演。
+export const horseBanPlies=(s:Setup)=>s.legacyTiming?5:5*2
 function protectedHorse(target:Piece|undefined,s:Setup,ply:number){
-  return ply<horseBanPlies&&target&&hasKind(target,'horse')&&s.flags.includes('openingHorse')
+  return ply<horseBanPlies(s)&&target&&hasKind(target,'horse')&&s.flags.includes('openingHorse')
 }
 export function path(p:Piece,to:number,b:Board,s:Setup,ply=0){
   const screen=route(p,to,b,s)
@@ -103,7 +104,7 @@ export function path(p:Piece,to:number,b:Board,s:Setup,ply=0){
   return screen
 }
 export function blockedCannonShot(g:Variant,from:number,to:number){
-  if(g.ply>=horseBanPlies||!g.rules.flags.includes('openingHorse'))return false
+  if(g.ply>=horseBanPlies(g.rules)||!g.rules.flags.includes('openingHorse'))return false
   const b=boardOf(g.pieces),p=b[from]
   return !!p&&!!protectedHorse(b[to],g.rules,g.ply)&&(route(p,to,b,g.rules)??-1)>=0
 }

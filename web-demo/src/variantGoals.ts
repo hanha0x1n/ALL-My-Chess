@@ -30,8 +30,9 @@ export function goalOutcome(g:Variant):{winner?:Side;reason:string}|undefined{
   const goal=g.rules.goal
   if(goal==='normal')return
   const side=opposite(g.turn)
-  if(goal==='army'){
-    const red=progress(g,'red')>=4,black=progress(g,'black')>=4
-    if(red||black)return {winner:red&&black?undefined:red?'red':'black',reason:red&&black?'双方双車双马全丢':goals.army}
+  if(goal==='army'||goal==='twelve'){
+    const limit=goal==='army'?4:12
+    const red=progress(g,'red')>=limit,black=progress(g,'black')>=limit
+    if(red||black)return {winner:red&&black?undefined:red?'red':'black',reason:red&&black?(goal==='army'?'双方双車双马全丢':'双方同时吃满 12 子'):goals[goal]}
   }else if(progress(g,side)>=12)return {winner:side,reason:goals[goal]}
 }

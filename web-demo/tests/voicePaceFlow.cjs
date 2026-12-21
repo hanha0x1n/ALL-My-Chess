@@ -49,7 +49,7 @@ async function run(){
         HTMLMediaElement.prototype.play=function(){
           if(this.src.includes('/voice/')&&!times.cue){
             times.cue=new URL(this.src).pathname
-            if(mode!=='自定义')this.defaultPlaybackRate=this.playbackRate=.3
+            if(mode!=='自定义')this.defaultPlaybackRate=this.playbackRate=hidden?.25:.3
             this.addEventListener('playing',()=>{times.start=performance.now()},{once:true})
             this.addEventListener('ended',()=>{times.end=performance.now()},{once:true,capture:true})
           }
@@ -75,11 +75,13 @@ async function run(){
         await click('入门');await click('开始对局')
       }
       if(mode==='自定义'){await at(12);await at(17)}
+      // 本手揭面不报开局术语。用暗炮吃暗马，核对真实的基础“吃”语音。
+      else if(hidden){await at(64);await at(1)}
       else {await at(64);await at(67)}
       await page.waitForFunction(()=>window.trace.ai)
       const t=await page.evaluate(()=>window.trace)
       console.log(mode,JSON.stringify(t))
-      assert.equal(t.cue,mode==='自定义'?'/voice/stable.wav':'/voice/center.wav')
+      assert.equal(t.cue,mode==='自定义'?'/voice/stable.wav':hidden?'/voice/take.wav':'/voice/center.wav')
       assert.ok(t.end-t.start>1100 && t.ai>=t.end,mode+' AI 在本手语音结束前已落子或播报被截断')
       if(mode==='普通'||mode==='创造'){
         await click('悔棋')

@@ -9,5 +9,5 @@ export type PublicProfile=Omit<Profile,'ladder'> & {ladder:Pick<Ladder,'tier'|'s
 export type Hub={profile:Profile;board:PublicProfile[];friends:{profile:PublicProfile;status:'friends'|'sent'|'received'}[];
  requests:{id:string;sent:boolean;profile:PublicProfile}[];queueMs:number;queued:boolean;ticket?:Ticket;token?:string}
 export type SyncItem={key:string;rev:number;value:unknown}
-export type ScoreSheet={fen?:string;opening?:Step[];steps?:Step[];plays?:Play[];setup?:Setup;end:End;winner?:Side}
+export type ScoreSheet={timing?:number;fen?:string;opening?:Step[];steps?:Step[];plays?:Play[];setup?:Setup;end:End;winner?:Side}
 export type Archive={id:string;played:number;opponent:string;side?:Side;ranked:boolean;record:ScoreSheet}
