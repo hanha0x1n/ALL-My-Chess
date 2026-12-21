@@ -8,7 +8,7 @@ import {words,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
 import {localKey,rememberResult} from '../platform'
-import {chooseCast,chooseBefore} from '../variantAI'
+import {chooseCast} from '../variantAI'
 import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,blastWarning,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
@@ -70,9 +70,8 @@ function startTurn(sim:boolean,at:number){
   const stage=sim?trialWindow:localWindow
   stage.value=undefined
   if(board.end)return
-  if(!sim&&bot.value){
-    pre.value=chooseBefore(board)
-  }else stage.value=openWindow(board,'before',at,untimed.value)
+  // 电脑的走前技能由 Worker 和具体着法一起选择，等待期间不改变棋盘。
+  if(sim||!bot.value)stage.value=openWindow(board,'before',at,untimed.value)
   if(!sim){
     if(stage.value)pause(clock.value,at)
     else resume(clock.value,at)
@@ -286,7 +285,7 @@ function perform(a:Play,automatic=false){
   const pre=simulated?trialPre:localPre
   pre.value=undefined
   if(automatic&&canCast(next)){
-    const choice=chooseCast(next)
+    const choice=chooseCast(next,l.level)
     if(choice)next=afterSkill(next,choice)??next
   }
   if(simulated)trial.value=[...trial.value!,next]
@@ -389,7 +388,7 @@ async function suggest(){
   const task=new AbortController()
   adviceRequest=task
   say('正在计算建议…')
-  const step=await searchVariant(g,3,task.signal)
+  const step=await searchVariant(g,4,task.signal)
   if(task.signal.aborted||shown.value!==g)return
   adviceRequest=undefined
   if(!step||step.op==='open')return say('没有可用行动')
@@ -416,10 +415,14 @@ watch(()=>!localWindow.value&&!props.room&&bot.value&&!frozen.value&&visible.val
   if(!g)return
   const ctrl=new AbortController(),started=performance.now()
   clean(()=>ctrl.abort())
-  void searchVariant(liveBoard.value,l.level!,ctrl.signal).then(async next=>{
+  void searchVariant(liveBoard.value,l.level!,ctrl.signal,true).then(async next=>{
     if(!next||ctrl.signal.aborted)return
     await waitForMove(g,started,ctrl.signal,time.value.remaining)
-    if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value)perform(next,true)
+    if(!ctrl.signal.aborted&&visible.value&&!frozen.value&&real.value===g&&bot.value){
+      const {before,...move}=next
+      if(before)localPre.value=before
+      perform(move,true)
+    }
   })
 },{immediate:true})
 function deviceBack(e:Event){

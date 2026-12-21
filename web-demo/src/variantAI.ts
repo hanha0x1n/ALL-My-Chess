@@ -1,130 +1,205 @@
-// 特殊人机与支招只比较公开局面。搜索预算按档位分配，完整检查过的应手优先。
-import type {Piece,Side} from './pieces.ts'
-import {opposite} from './rules/movement.ts'
-import {exposed} from './tacticalBoard.ts'
-import {goalOutcome,progress} from './variantGoals.ts'
-import { legalSuggestion,candidates, actions, afterSkill,beforeChoices,casts,type Cast, type Play, type Variant } from './variant.ts'
-const values={general:0,rook:90,cannon:46,horse:44,elephant:23,advisor:21,pawn:13}
-const win=100000
-export const budgets=[50,90,180,350,580]
-const worth=(p:Piece)=>values[p.kind]+(p.extra?values[p.extra]:0)
-const near=(a:Piece,b:Piece)=>Math.max(Math.abs(a.at%9-b.at%9),Math.abs(Math.floor(a.at/9)-Math.floor(b.at/9)))<=1
+// 变体人机和支招共享选招。每层复用裁判试走，只比较公开信息；临时技能不写入原局。
+import {groups,variantKey,beforeChoices,beforeSkill,boardOf,candidates,actions,legalSuggestion,type Cast,type Play,type Variant} from './variant.ts'
+import {evaluate,loss,outcome,reveal,win} from './variantScore.ts'
+import {bestSkill} from './variantSkillAI.ts'
+export {evaluate} from './variantScore.ts'
+export {chooseCast} from './variantSkillAI.ts'
 
-// 纯揭棋根据剩余公开身份池估计归属。不会读取实战暗子分配，也不把暗车当成必得的车。
-export function evaluate(g:Variant,side:Side){
-  const outcome=goalOutcome(g)
-  if(outcome)return outcome.winner?(outcome.winner===side?win:-win):0
-  const other=opposite(side)
-  const weights={normal:0,twelve:18,army:38,checks:12}
-  let score=(progress(g,side)-progress(g,other))*weights[g.rules.goal]
-  if(g.checked)score+=g.turn===side?-8:8
-  const mixed=g.rules.veil==='mixed'
-  const pool=g.pool.reduce((n,p)=>n+(p.side===side?1:-1)*worth(p),0)/Math.max(1,g.pool.length)
-  for(const p of g.pieces){
-    const sign=p.side===side?1:-1
-    const pos=4-Math.abs(p.at%9-4)
-    if(p.covered&&mixed){score+=pool+sign*(pos+2);continue}
-    let cost=worth(p)
-    if(p.covered)cost=cost*.35+28
-    if(p.frozen)cost*=1-.12*Math.min(4,p.frozen)
-    if(p.muted)cost*=.78
-    if(p.lives)cost*=.6
-    if(p.shield)cost*=1.18
-    if(p.extra)cost*=.94
-    if(p.loan)cost+=3
-    score+=sign*(cost+pos*.6)
-    if(p.bomb){
-      for(const q of g.pieces)if(near(p,q))
-        score-=(q.side===side?1:-1)*(q.kind==='general'?650:worth(q))*.68/p.bomb
-    }
-  }
-  return score
-}
-type Option={action:Play;next:Variant;score:number}
-type Limits={ms?:number;cancelled?:()=>boolean;report?:(a:Play)=>void}
+export const budgets=[50,90,180,350,580]
+const profiles=[
+  {depth:1,width:0,noise:15,safety:.12},
+  {depth:1,width:0,noise:5,safety:.85},
+  {depth:2,width:12,noise:2,safety:.95},
+  {depth:3,width:6,noise:.6,safety:1},
+  {depth:5,width:9,noise:0,safety:1}
+] as const
+
+type Option={action:Play;next:Variant;before?:Cast;bias:number;value:number;terminal:boolean}
+type Limits={ms?:number;cancelled?:()=>boolean;report?:(a:Play)=>void;plan?:boolean;random?:()=>number}
 export function analyseVariant(game:Variant,difficulty:number,limits:Limits={}){
   const level=Number.isInteger(difficulty)?Math.max(0,Math.min(4,difficulty)):1
+  const profile=profiles[level]!,random=limits.random??Math.random
   const start=performance.now(),end=start+(limits.ms??budgets[level]!)
-  // 直接调用和 Worker 都切断 WeakMap 中的底牌关联。落子前由宿主核验真实合法性。
+  // 底牌只保存在宿主的 WeakMap。直接调用、Worker、支招均从公开副本开始。
   const g={...game},options:Option[]=[]
-  let examined=0,replies=0,limited=false
-  const stop=()=>limited||= performance.now()>=end||!!limits.cancelled?.()
-  const result=(action?:Play)=>({action,examined,replies,limited,elapsed:performance.now()-start})
-  const noise=[34,16,7,3,0][level]!
-  for(const {action,next} of candidates(g)){
-    if(options.length&&stop())break
-    let score=evaluate(next,g.turn)
-    if(score===win)return result(action)
-    if(score!==-win){
-      score+=Math.random()*noise
-      if(next.checked&&actions(next).next().done)return result(action)
+  let examined=0,replies=0,limited=false,depth=0
+  const stop=()=>limited||=performance.now()>=end||!!limits.cancelled?.()
+  const result=(best?:Option)=>({action:best?.action,before:best?.before,examined,replies,depth,limited,elapsed:performance.now()-start})
+  const report=(best:Option)=>{if(!best.before)limits.report?.(best.action)}
+  const noise=()=>profile.noise?(random()-.5)*profile.noise:0
+  const ordered=(a:Option,b:Option)=>b.value-a.value
+  const side=g.turn
+  const skills=groups[1].items.some(([k])=>g.rules.flags.includes(k)&&
+    (!g.stats.red.used.includes(k)||!g.stats.black.used.includes(k)))
+  const after=limits.plan&&skills
+  const seen=new Set(g.trail?.map(t=>t.before))
+  // 进阶会检查走后全盘最亏的一处，避免只顾刚走的子，放任旁边的車白丢。
+  const baseline=new Map<string,boolean>()
+  function add(board:Variant,pre?:Cast){
+    const cells=boardOf(board.pieces)
+    for(const {action,next:preview} of candidates(board,pre?'walk':undefined,pre?.from)){
+      if(options.length&&stop())break
+      const key=action.from+'-'+action.to
+      if(pre&&baseline.has(key)&&(!preview.checked||baseline.get(key)))continue
+      if(!pre)baseline.set(key,!!preview.checked)
+      const mover=cells[action.from]!
+      const sample=mover.covered?reveal(board,preview,mover):undefined
+      let next=sample?.next??preview
+      let bias=(sample?.bias??0)+noise()-(pre?9:0)
+      const uncertain=!!sample&&board.pool.length>1
+      // 没有合法应手的困毙同样获胜。揭面样本的胜势只作参考。
+      let terminal=outcome(next,side)
+      if(terminal===undefined&&actions(next).next().done)terminal=win
+      if(terminal===undefined&&after&&!pre&&!sample&&!next.action?.before){
+        const skill=bestSkill(next,level)
+        if(skill){
+          next=skill.next
+          bias+=skill.bonus
+          terminal=outcome(next,side)
+        }
+      }
+
+      if(level>=2&&seen.size&&next.quiet&&seen.has(variantKey(next)))bias-=14
+      const moved=next.pieces.find(p=>p.id===mover.id||p.veilId===mover.id||p.sources?.includes(mover.id))
+      let risk=moved&&moved.side===side?loss(next,moved):0
+      if(level===1||level===2){
+        for(const p of next.pieces){
+          if(p.side===side&&p!==moved&&!p.covered)risk=Math.max(risk,loss(next,p))
+        }
+      }
+      const priority=terminal===undefined?evaluate(next,side)+bias-risk*profile.safety:
+        uncertain?Math.sign(terminal)*150+bias:terminal
+      const opt={action,next,before:pre,bias,value:priority,terminal:terminal!==undefined}
+      options.push(opt)
+      if(options.length===1)report(opt)
+      if(terminal===win&&!uncertain){depth=1;return opt}
     }
-    options.push({action,next,score})
-    if(options.length===1)limits.report?.(action)
   }
-  options.sort((a,b)=>b.score-a.score)
-  const initial=options[0]?.action
-  if(!initial||level<2||stop())return result(initial)
-  limits.report?.(initial)
-  // 站在对手角度取最不利的应手。未查完的分支不参与已查完分支的排名。
-  let best:Play|undefined,top=-Infinity
-  outer:for(const item of options.slice(0,[0,0,6,18,options.length][level])){
-    if(stop())break
-    let worst=Infinity
-    if(goalOutcome(item.next))worst=item.score
-    else for(const {next} of candidates(item.next)){
-      if(stop())break outer
+  const instant=add(g)
+  if(instant){report(instant);return result(instant)}
+  // 走前借步仅在产生新落点或额外将军时参与竞争，和正常走子、合成、保留技能一起排。
+  if(limits.plan&&!g.prepared&&level>=2&&!stop()){
+    for(const cast of beforeChoices(g)){
+      if(stop())break
+      const prepared=beforeSkill(g,cast)
+      if(!prepared)continue
+      const finish=add(prepared,cast)
+      if(finish)return result(finish)
+    }
+  }
+  options.sort(ordered)
+  let best=options[0]
+  if(!best)return result()
+  depth=1
+  report(best)
+  if(profile.depth===1||stop())return result(best)
+
+  // 强制杀法常从弃子将军开始，静态分再低也不能被前几名挤掉。只在明棋逐一核对所有解围。
+  // 有暗子或技能的后续应招可能改变局面，交给常规限时搜索，不承诺强制胜。
+  if(level>=3&&!skills&&!g.pool.length){
+    let work=0
+    const budget=level===4?12000:2800
+    function forces(board:Variant,remaining:number):boolean{
+      for(const reply of candidates(board)){
+        replies++
+        if(++work>budget||stop())return false
+        const end=outcome(reply.next,side)
+        if(end===win)continue
+        if(end!==undefined||remaining===0)return false
+        let found=false
+        for(const attack of candidates(reply.next)){
+          replies++
+          if(++work>budget||stop())return false
+          const result=outcome(attack.next,side)
+          if(result===win||result===undefined&&attack.next.checked&&forces(attack.next,remaining-2)){
+            found=true
+            break
+          }
+        }
+        if(!found)return false
+      }
+      return true
+    }
+    for(let n=3;n<=profile.depth;n+=2){
+      for(const opt of options){
+        if(stop()||work>budget)break
+        if(opt.next.checked&&!opt.terminal&&forces(opt.next,n-1)){
+          depth=n
+          report(opt)
+          return result(opt)
+        }
+      }
+    }
+  }
+
+  // 递进搜索。先查所有对手应手，深层优先展开吃子、将军和高分着法。被将时保留全部解围。
+  function search(board:Variant,left:number,alpha:number,beta:number,ply:number):number{
+    const turn=board.turn
+    const cells=board.pool.length?boardOf(board.pieces):undefined
+    let top=-Infinity
+    const list:{next:Variant;score:number}[]=[]
+    for(const {next,action} of candidates(board)){
+      if(stop())return 0
       replies++
-      let v=evaluate(next,g.turn)
-      if(next.checked&&Math.abs(v)<win&&actions(next).next().done)v=-win
-      worst=Math.min(worst,v)
-      if(worst<=top)continue outer
+      const terminal=outcome(next,turn)
+      if(terminal!==undefined){
+        top=Math.max(top,terminal===0?0:Math.sign(terminal)*(win-ply))
+      }else if(next.checked&&!cells?.[action.from]?.covered&&actions(next).next().done)return win-ply
+      else{
+        const score=evaluate(next,turn)
+        if(left>1)list.push({next,score})
+        else if(score>top){
+          const piece=next.pieces.find(p=>p.at===action.to&&p.side===turn)
+          const cost=piece&&next.capturedId!==undefined?loss(next,piece):0
+          top=Math.max(top,score-cost*.85)
+        }
+      }
+      if(top>=beta)return top
     }
-    if(worst===Infinity)return result(item.action)
-    examined++
-    if(worst>top){top=worst;best=item.action;limits.report?.(best)}
+    if(left>1){
+      list.sort((a,b)=>b.score-a.score)
+      const width=board.checked?list.length:Math.max(3,profile.width-ply)
+      for(const [i,opt] of list.entries()){
+        if(i>=width&&!opt.next.checked)continue
+        const value=-search(opt.next,left-1,-beta,-Math.max(alpha,top),ply+1)
+        if(limited)return 0
+        top=Math.max(top,value)
+        if(top>=beta)break
+      }
+    }
+    return top===-Infinity?-win+ply:top
   }
-  return result(best??initial)
+
+  // 不让未算完的分支压过已验证的防守。完整层才会覆盖上一层结果。
+  let ranked=options
+  for(let d=2;d<=profile.depth;d++){
+    const width=d===2?(level===2?profile.width:ranked.length):Math.max(4,profile.width-d+2)
+    const batch=ranked.filter((opt,i)=>i<width||d>=3&&opt.next.checked)
+    let top=-Infinity
+    const scored:Option[]=[]
+    for(const opt of batch){
+      if(stop())break
+      let value=opt.value
+      if(!opt.terminal){
+        // 第一轮需要准确的应手分才能筛选下一层，避免只拿到劣着的分数上界。
+        value=opt.bias-search(opt.next,d-1,-Infinity,d<=3?Infinity:opt.bias-top,1)
+        if(limited)break
+        examined++
+      }
+      scored.push({...opt,value})
+      if(value>top)top=value
+    }
+    if(!scored.length||limited&&(d>2||top<=-win+1000))break
+    ranked=scored.sort(ordered)
+    best=ranked[0]!
+    depth=d
+    report(best)
+    if(best.value>win-1000||limited)break
+  }
+  return result(best)
 }
 export function chooseVariant(g:Variant,level:number){return legalSuggestion(g,analyseVariant(g,level).action)}
-
-// 先用局面评分挑选着法，落子后再评估技能。只从合法目标中挑选，效果不佳可跳过。
-export function chooseBefore(g:Variant):Cast|undefined{
-  // 优先给不在交火中的兵卒借步，不把原本能吃子的主力锁住。
-  for(const a of beforeChoices(g)){
-    const p=g.pieces.find(q=>q.at===a.from)
-    if(p?.kind==='pawn'&&!p.frozen&&!exposed(g,p))return a
-  }
-}
-
-export function chooseCast(g:Variant):Cast|undefined{
-  const choices:{a:Cast;score:number}[]=[]
-  const side=opposite(g.turn)
-  const own=g.pieces.filter(p=>p.side===side)
-  for(const a of casts(g)){
-    const p=g.pieces.find(q=>q.at===a.from)
-    let score=0
-    if(a.op==='revive')score=worth(g.grave.find(q=>q.id===a.id)!)*1.2
-    else if(p){
-      if(a.op==='freeze'||a.op==='mute')score=worth(p)*(a.op==='freeze'?.74:.51)
-      if(a.op==='clean'&&(p.muted||p.frozen||p.lives||p.bomb))score=worth(p)+24
-      if(a.op==='shield')score=worth(p)*.32+(exposed(g,p)?45:0)
-      if(a.op==='borrow'||a.op==='borrowRook')score=p.kind==='pawn'?19:11
-      if(a.op==='bomb'&&p.kind==='pawn'&&!own.some(q=>q.kind==='general'&&near(p,q)))score=14
-      if(a.op==='cupid'&&p.kind==='pawn'&&own.some(q=>q.at===a.to&&q.kind==='rook'))score=10
-    }
-    if(score>0)choices.push({a,score})
-  }
-  // 检查技能落地后的真实效果，尤其是复活定身和净化解围。
-  let best:Cast|undefined,top=0
-  const base=evaluate(g,side)
-  for(const {a,score} of choices.sort((a,b)=>b.score-a.score).slice(0,16)){
-    const next=afterSkill(g,a)
-    if(!next)continue
-    if(next.winner===side)return a
-    if(next.end)continue
-    const value=score+(evaluate(next,side)-base)*.45
-    if(value>top){top=value;best=a}
-  }
-  return best
+export function chooseBefore(g:Variant,level=2):Cast|undefined{
+  if(!g.rules.flags.some(k=>k==='borrow'||k==='borrowRook'))return
+  return analyseVariant(g,level,{plan:true}).before
 }

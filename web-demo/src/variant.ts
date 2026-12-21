@@ -92,7 +92,8 @@ function join(g:Variant,a:Piece,b:Piece,pre:boolean){
     loan:mergedLoan(a,b),checkAs:undefined,shield:a.shield??b.shield,bomb:a.bomb??b.bomb,bond:a.bond??b.bond,lives:a.lives??b.lives,sources:[a.id,b.id]}
   return [...g.pieces.filter(p=>p!==a&&p!==b),product]
 }
-function key(g:Variant){
+// 沿用裁判的同形标准，让人机也能检查回头着。
+export function variantKey(g:Variant){
   const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted,p.shield,p.lives,p.bond,p.bomb,p.loan?.kind,p.loan?.turns,p.checkAs].join(':')).sort()
   // 禁令到期前后可行着法不同，不能把两段棋形合计为重复。
   const restricted=g.ply<horseBanPlies&&g.rules.flags.includes('openingHorse')
@@ -435,9 +436,9 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   carryDeal(g,n)
   settle(n)
   // 同形不等于和棋。复用普通模式的循环责任判定，变体不套用普通棋的长捉规则。
-  n.trail=n.quiet?[...(g.trail??[]),{before:key(g),side:g.turn,check:!!n.checked,chased:[]}]:[]
+  n.trail=n.quiet?[...(g.trail??[]),{before:variantKey(g),side:g.turn,check:!!n.checked,chased:[]}]:[]
   if(!n.end){
-    const cycle=repetition(n.trail,key(n))
+    const cycle=repetition(n.trail,variantKey(n))
     if(cycle?.end)n.end=cycle.end
     else if(countedPlies(n.trail)>=drawLimit)n.end='no-capture'
     else if(cycle?.mustVary||g.mustVary===n.turn)n.mustVary=cycle?.mustVary??n.turn

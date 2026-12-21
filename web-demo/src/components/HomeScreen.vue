@@ -130,7 +130,7 @@ function go(){
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
         <button aria-label="棋友大厅" class="wide club" @click="emit('platform')"><b>棋友大厅</b><small>{{account?.profile.name??'账号'}}　/　排位　/　历史对局</small><span>›</span></button>
-        <p class="edition">中国象棋　/　v11.13</p>
+        <p class="edition">中国象棋　/　v11.14</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
@@ -164,6 +164,7 @@ function go(){
           <template v-if="player==='ai'">
             <p>{{special(setup)?'变体人机 · 本地计算':'皮卡鱼 · 本地计算'}}</p>
             <div class="choices"><button v-for="(name,i) in levels" :key="name" :aria-pressed="level===i" @click="level=i">{{name}}</button></div>
+            <small v-if="special(setup)" class="chosen">{{['入门 · 优先看眼前收益','进阶 · 留意落点和换子','挑战 · 预判对手的反击','高手 · 推演攻防与反击','大师 · 加深搜索，优先计算强制走法'][level]}}</small>
           </template>
           <p v-if="untimed">本局不限时</p>
           <div v-else>
