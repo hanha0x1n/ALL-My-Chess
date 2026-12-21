@@ -65,7 +65,7 @@ function clearCall(){
 }
 function showStep(history:Game[],i:number){
   clearCall()
-  const found=announceStep(history,i,props.prefs,trial.value?trial.value.prior:openingPrior)
+  const found=announceStep(history,i,props.prefs,trial.value?trial.value.prior:openingPrior,!!trial.value)
   if (history[i]?.end!=='checkmate' && found?.main) hint(words[found.main])
 }
 function undoTrial(){

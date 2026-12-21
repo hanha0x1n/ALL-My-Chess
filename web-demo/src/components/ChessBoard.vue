@@ -33,7 +33,8 @@ watch([() => props.game.end === 'checkmate', () => props.view], ([ended, view]) 
     if (liveShown) return
     liveShown = ended
   }
-  if (ended) mate.value = findFinishes(props.game)
+  // 沙盘只播放通用绝杀动画，空列表让 MateScene 在动画结束时直接关闭。
+  if (ended) mate.value = view==='trial' ? [] : findFinishes(props.game)
 }, { immediate: true })
 function dismissMate() {
   mate.value = undefined

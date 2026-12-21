@@ -49,7 +49,7 @@ function speak(position:Game, cue?:Cue) {
 
 // 所有模式只在确认落子、回放前进或沙盘落子时调用。棋子音效和战术语音的开关相互独立。
 // prior 是进入沙盘或预设棋谱起点前的一帧，固定在入口，避免实战继续时影响“再将”。
-export function announceStep(history:readonly Game[], at:number, prefs:Pick<Settings,'sound'|'voice'>, prior?:Game) {
+export function announceStep(history:readonly Game[], at:number, prefs:Pick<Settings,'sound'|'voice'>, prior?:Game, simulated=false) {
   const before=history[at-1], after=history[at]
   if (!before || !after?.last) return
   if (prefs.sound) playLanding(after.last)
@@ -58,7 +58,11 @@ export function announceStep(history:readonly Game[], at:number, prefs:Pick<Sett
   const position=after.end && ['resign','agreement','step-time','game-time'].includes(after.end)
     ? {...after,end:undefined,winner:undefined} : after
   const result=analyse(before,position,ply,history[at-2]??prior)
-  speak(after,voiceCue(result,prefs.voice))
+  // 沙盘绝杀只报通用词，其余着法和正式对局仍遵循原有开关及优先级。
+  const cue=simulated&&position.end==='checkmate'
+    ? (prefs.voice?'mate':undefined)
+    : voiceCue(result,prefs.voice)
+  speak(after,cue)
   return result
 }
 

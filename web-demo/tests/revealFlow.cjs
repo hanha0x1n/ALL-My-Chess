@@ -165,16 +165,14 @@ async function run(){
         await step(52,49)
         await p.locator('.finale svg').waitFor()
         assert.equal(await p.locator('video').count(),0)
-        // 在播放中发送返回信号，避免截图耗时超过短片时长。
-        await p.waitForFunction(()=>{
-          if(!(document.querySelector('video')?.currentTime>.08))return false
-          return !window.dispatchEvent(new Event('chess-back',{cancelable:true}))
-        })
-        assert.equal(await p.locator('.ending').count(),0)
+        await heard('mate')
+        await p.locator('.ending').waitFor({state:'detached'})
+        assert.deepEqual(await p.evaluate(()=>window.heard),['/voice/mate.wav'])
+        assert.equal(await p.locator('video').count(),0)
         await click('返回实战')
         assert.equal((await saved()).list.length,before.length)
         await p.evaluate(()=>window.heard=[])
-        console.log('OK 创造沙盘绝杀、手机返回只跳过视频、实战步数不变')
+        console.log('OK 创造沙盘只播绝杀语音和特效，实战步数不变')
       }
       await step(52,49)
       await heard('battery')

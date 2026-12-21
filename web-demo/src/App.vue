@@ -102,7 +102,7 @@ const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
 const real = computed(()=>current(live.value))
 const analysing=ref(false)
-const canAnalyse=computed(()=>computer.value&&!clock.value.fen&&canReview.value)
+const canAnalyse=computed(()=>computer.value&&!clock.value.fen&&!!real.value.end&&!trial.value&&!playing.value)
 function openAnalysis(){
   if(!canAnalyse.value)return
   returnToBoard()
@@ -134,7 +134,7 @@ function silence() {
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined)
+  const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
   if (!result?.main || history[at]?.end==='checkmate') return
   notice.value=result
   noticeTimer=window.setTimeout(hideNotice,1350)
@@ -621,6 +621,7 @@ function returnToBoard() {
       <strong v-if="played" :class="played.side">第 {{ cursor }} 手 · {{ played.text }}</strong>
       <strong v-else :class="shown.turn">开局 · {{labels[shown.turn]}}先行</strong>
       <span>共 {{ steps }} 手</span>
+      <button v-if="canAnalyse" class="primary" @click="openAnalysis">复盘</button>
     </div>
     <div v-else class="status" aria-live="polite">
       <strong :class="shown.end && !shown.winner ? null : side">{{ state }}</strong>
@@ -665,7 +666,8 @@ function returnToBoard() {
       :suggesting="thinking || !!advice" :flipped="flipped"
       @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="requestReset" />
   </main>
-  <GameReview v-if="analysing" :frames="live.history" :prefs="prefs" :flipped="flipped" :result="state" @close="analysing=false"/>
+  <GameReview v-if="analysing" :frames="live.history" :initial="reviewing?cursor:undefined" :prefs="prefs" :flipped="flipped"
+    :result="real.winner?labels[real.winner]+'获胜':'和棋'" @close="analysing=false"/>
   <dialog ref="overlay" aria-label="对局结果" @cancel.prevent="returnToBoard">
     <section v-if="game.end" :class="game.winner">
       <span class="stamp">{{ game.winner ? '胜' : '和' }}</span>
@@ -673,8 +675,8 @@ function returnToBoard() {
       <p>{{ endings[game.end] }} · 共 {{ steps }} 步</p>
       <div class="results" :class="{withReview:canAnalyse}">
         <button @click="returnToBoard">返回棋盘</button>
-        <button v-if="canAnalyse" @click="openAnalysis">复盘</button>
-        <button class="primary" @click="requestReset()">再来一局</button>
+        <button v-if="canAnalyse" class="primary" @click="openAnalysis">复盘</button>
+        <button :class="{primary:!canAnalyse}" @click="requestReset()">再来一局</button>
       </div>
       <button class="result-home" @click="home">返回首页</button>
     </section>

@@ -34,8 +34,10 @@ const status=ref(''),error=ref(''),busy=ref(false),online=ref(false),favorites=r
 const data=shallowRef<Entry[]>([])
 const pending=computed(()=>data.value.filter(i=>i.dirty).length)
 const conflicts=computed(()=>data.value.filter(i=>i.conflict))
-const selected=shallowRef<Archive>(),frames=shallowRef<Game[]>([]),step=ref(0),note=ref('')
-const current=computed(()=>frames.value[step.value])
+const selected=shallowRef<Archive>(),frames=shallowRef<Game[]>([]),step=ref<number>(),note=ref('')
+// 历史详情先展示静态终局。只有主动开始回放才有游标，复盘也独立从第一手开始。
+const lastStep=computed(()=>frames.value.length-1)
+const current=computed(()=>frames.value[step.value??lastStep.value])
 const value=(key:string)=>data.value.find(i=>i.key===key)?.value
 const records=computed(()=>data.value.filter(i=>/^(match|record)\./.test(i.key)).map(i=>i.value as Archive)
   .filter(g=>g?.record&&(!favorites.value||value('star.'+g.id))).sort((a,b)=>b.played-a.played))
@@ -45,11 +47,12 @@ const date=(n:number)=>new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'
 const titles:Record<string,string>={prefs:'系统设置',position:'普通局面',variantPosition:'特殊局面',creation:'创造方案',star:'收藏',note:'批注'}
 const describe=(item:Entry)=>titles[item.key.split('.')[0]!]??'历史对局'
 function refresh(){data.value=entries();emit('prefs',localStorage.getItem(localKey(settingsKey)))}
-function review(g:Archive){
+function review(g:Archive,analyse=false){
   try{
     const r=g.record
     frames.value=r.setup?variantReplay(r.setup,r.fen,r.plays??[],null,!r.timing):replay([...(r.opening??[]),...r.steps??[]],r.fen?fromFen(r.fen):undefined)
-    selected.value=g;step.value=frames.value.length-1;note.value=String(value('note.'+g.id)??'')
+    selected.value=g;step.value=undefined;note.value=String(value('note.'+g.id)??'')
+    analysing.value=analyse&&reviewable(g)
     error.value=''
   }catch{error.value='无法还原这局棋，原记录已保留'}
 }
@@ -175,11 +178,20 @@ onUnmounted(()=>{
     <div class="line"><button :disabled="busy" @click="resolve(c,true)">保留本机</button><button :disabled="busy" @click="resolve(c,false)">采用服务端</button></div>
   </div>
   <div v-if="selected&&current" class="review">
-    <div class="boardwrap"><ChessBoard view="review" :game="current" :playing="true" :selected="null" :show-lights="false"/></div>
+    <div class="boardwrap"><ChessBoard :key="step===undefined?'end':'replay'" view="preview"
+        :game="current" :playing="true" :selected="null" :show-recent="step!==undefined" :show-lights="false"/></div>
     <div>
-      <h3>{{info(selected)}}</h3><p>{{result(selected)}}</p>
-      <div class="line"><button :disabled="!step" @click="step--">上一步</button><b>{{step}} / {{frames.length-1}}</b><button :disabled="step===frames.length-1" @click="step++">下一步</button></div>
-      <button v-if="reviewable(selected)" class="analyse" @click="analysing=true">复盘</button>
+      <h3>{{info(selected)}}</h3>
+      <p>{{result(selected)}} · {{step===undefined?'终局':'回放'}} · 共 {{lastStep}} 手</p>
+      <div v-if="step!==undefined" class="line playback">
+        <button :disabled="!step" @click="step--">上一步</button><b>{{step}} / {{lastStep}}</b>
+        <button :disabled="step===lastStep" @click="step++">下一步</button>
+      </div>
+      <div class="line history-actions">
+        <button v-if="step===undefined" :disabled="!lastStep" @click="step=1">从头回放</button>
+        <button v-else @click="step=undefined">查看终局</button>
+        <button v-if="reviewable(selected)" class="primary" @click="analysing=true">复盘</button>
+      </div>
       <label>批注<textarea v-model="note" rows="4" maxlength="2000" placeholder="记录这局棋的想法"></textarea></label>
       <div class="line"><button @click="modify('star.'+selected.id,!value('star.'+selected.id))">{{value('star.'+selected.id)?'取消收藏':'收藏'}}</button><button class="primary" @click="modify('note.'+selected.id,note)">保存批注</button></div>
     </div>
@@ -187,7 +199,10 @@ onUnmounted(()=>{
   <template v-else-if="tab===3">
     <div class="line"><h3>我的历史对局 · {{records.length}}</h3><button :aria-pressed="favorites" @click="favorites=!favorites">只看收藏</button></div>
     <p v-if="!records.length">{{favorites?'还没有收藏。':'完成一局后，来这里查看历史对局。'}}</p>
-    <button v-for="g in records" :key="g.id" class="record line" @click="review(g)"><span>{{info(g)}}<small>{{date(g.played)}}　{{g.ranked?'排位':'休闲'}}</small></span><b>{{result(g)}}</b></button>
+    <div v-for="g in records" :key="g.id" class="line history-row">
+      <button class="record line" @click="review(g)"><span>{{info(g)}}<small>{{date(g.played)}}　{{g.ranked?'排位':'休闲'}}</small></span><b>{{result(g)}}</b></button>
+      <button v-if="reviewable(g)" class="primary" @click="review(g,true)">复盘</button>
+    </div>
   </template>
   <div v-else-if="!account" class="block">
     <p>游客的历史对局只保存在本机。登录后可匹配、邀请好友和同步历史对局。</p>
@@ -246,8 +261,12 @@ p{font-size:14px;line-height:1.7;color:#415d55;margin:10px 0}
 h3{font:700 21px var(--brush);margin:12px 0}
 input,textarea{width:100%;min-width:0;background:#fffefa;display:block;margin:5px 0;box-sizing:border-box}
 label{display:block;margin:12px 0;font-size:15px}.full{width:100%;margin-top:12px}
-.analyse{width:100%;margin-top:10px;background:var(--ink);color:#fffaf0}
-.record{border:0;border-radius:0;border-bottom:1px solid #ded5be;text-align:left;padding:12px 0;width:100%;background:transparent}
+.history-actions{margin:10px 0 14px}.history-actions button{flex:1}
+.playback b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.history-row{border-bottom:1px solid #ded5be}
+.record{border:0;border-radius:0;text-align:left;padding:12px 0;flex:1;min-width:0;white-space:normal;background:transparent}
+.record b{flex-shrink:0}
+@media(max-width:535px){.record.line{align-items:flex-start;flex-direction:column;gap:3px}.record b{color:#526962}}
 .record small,.block span small{display:block;margin-top:4px}.record b{font-size:14px}
 .boardwrap{width:min(100%,390px);margin:auto}.review{display:grid;gap:14px}
 [role=alert],sup{color:var(--verm)}.conflict p{max-height:100px;overflow:auto}

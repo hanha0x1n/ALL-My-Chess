@@ -115,7 +115,7 @@ function choosePoint(at:number){
   if(!s)return
   const state=choose(s,at)
   notice.value=state==='long-check'?'长将请变招':state==='illegal'?'此处不能走':''
-  if(state==='moved')announceStep(s.history,s.history.length-1,props.prefs,s.prior)
+  if(state==='moved')announceStep(s.history,s.history.length-1,props.prefs,s.prior,true)
   else if(props.prefs.sound&&(state==='selected'||state==='cancelled'))playPiece(state==='selected'?'lift':'place')
 }
 function takeBack(){

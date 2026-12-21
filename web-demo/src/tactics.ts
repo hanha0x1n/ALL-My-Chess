@@ -15,7 +15,7 @@ export const words = {
 } as const
 export type Cue = keyof typeof words
 // 同时匹配时按此顺序展示，保留其它命中供用户切换。
-export const finishes = ['battery','stagger','horse','corner','double','face'] as const
+export const finishes = ['stagger','battery','horse','corner','double','face'] as const
 export type Finish = typeof finishes[number]
 // 开局和将死单列。普通行棋先选将军组合，再选战术，最后才是吃子类基础词。
 const openings = ['center','fairy','knight','bishop'] as const
