@@ -2,7 +2,7 @@
 import { finished, forbiddenCheck, type Game, type Piece } from './game.ts'
 import { tradesUp } from './pieces.ts'
 import type {captureInfo} from './rules/movement.ts'
-import {defenses,exposed,tacticalBoard} from './tacticalBoard.ts'
+import {rookMoves,exposed,tacticalBoard} from './tacticalBoard.ts'
 import type {Variant} from './variant.ts'
 
 export const words = {
@@ -97,14 +97,13 @@ function canWinTarget(g:Game, attacker:Piece, target:Piece,
   })
 }
 
-// 打死車须排除所有一步解围。先看車能否脱身，再试同伴吃攻击子、挪炮架、挡线、补根等。
-// 每步都重查整盘威胁，消掉一路后仍被另一路得車，不算解围。合成后用来源编号找到新子。
+// 只看刚动的攻击子和被攻車。攻击子能被当场吃掉、車能脱身或兑車时不报。
+// 不枚举同伴的反将、挡线、挪炮架或下一手技能，也不推演对方应将。
 function trapsRook(g:Game, victim:Piece) {
-  for (const {from,to,after,won} of defenses(g,victim)) {
-    if (won) return false
-    if (from===victim.at && g.pieces.some(p=>p.at===to && p.side!==victim.side && has(p,'rook'))) return false
-    const rook=after.pieces.find(p=>p.id===victim.id || p.sources?.includes(victim.id))
-    if (rook && !exposed(after,rook)) return false
+  for(const {to,after} of rookMoves(g,victim)){
+    if(g.pieces.some(p=>p.at===to&&p.side!==victim.side&&has(p,'rook')))return false
+    const rook=after.pieces.find(p=>p.id===victim.id)
+    if(rook&&!exposed(after,rook))return false
   }
   return true
 }
@@ -215,8 +214,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     const priorActors=actor?origins(before,actor):[]
     const priorBoard=tacticalBoard(before)
     // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
-    if(actor?.side===before.turn && known(actor) &&
-        !canTakeActor(g,actor))for (const [i,x] of targets.entries()) {
+    const safeActor=actor?.side===before.turn && known(actor) && !canTakeActor(g,actor)
+    if(safeActor)for (const [i,x] of targets.entries()) {
       for (const y of targets.slice(i+1)) {
         const cue=pairCue(g,actor,x,y)
         if (cue && !priorActors.some(old=>pairCue(before,old,x,y)===cue)) hits.add(cue)
@@ -237,7 +236,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
         const old=origins(before,a)
         if (existed && old.some(p=>priorBoard.captureInfo(before.pieces,p.at,target.at))) continue
         if (allowPin && !exposed(g,a) && canWinTarget(g,a,target,info,checking)) pin=true
-        if (!check && has(target,'rook') && (!info.replies.length || tradesUp(a,target))) rookThreat=true
+        if (!check && moved && a===actor && safeActor && has(target,'rook') && (!info.replies.length || tradesUp(a,target))) rookThreat=true
         if (a.kind!=='general' && !old.some(p=>previousLines.includes(p)) &&
             !canTakeActor(g,a)) newAttackers.add(a.id)
       }

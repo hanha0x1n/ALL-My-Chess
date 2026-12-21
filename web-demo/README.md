@@ -47,7 +47,7 @@ ALL-my-chess/
 
 开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v12.1 独立试玩服务
+### 启动 v12.1.1 独立试玩服务
 
 如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
@@ -113,7 +113,7 @@ if ($LASTEXITCODE) { throw '网页构建或同步失败' }
 .\android\gradlew.bat -p android :app:assembleDebug
 ```
 
-`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v12.1 的应用 ID 为 `com.allmychess.demo`，版本编号为 `47`。
+`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v12.1.1 的应用 ID 为 `com.allmychess.demo`，版本编号为 `48`。
 
 安装后先断网，以游客身份完成一局并查看「本局回放」。再联网，用测试账号验证登录、跨端匹配和历史对局。记录手机型号、系统版本和实际结果。
 
