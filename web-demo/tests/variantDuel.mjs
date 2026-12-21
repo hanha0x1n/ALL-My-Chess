@@ -16,7 +16,7 @@ if(process.argv.includes('--quiz')){
     const g=puzzle(fen),r=ai.analyseVariant(g,level,{ms:10000})
     return forced(g,r.action,i?5:3)
   }).length)
-  console.log(ai===old?'v11.13':'v11.14',level,...scores)
+  console.log(ai===old?'v11.13':'v11.15',level,...scores)
  }
  process.exit(0)
 }

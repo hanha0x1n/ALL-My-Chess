@@ -96,13 +96,13 @@ test('丘比特三命、不能吃子、B 阵亡时殉情，净化解除负面状
   const cannon=use(start,'cupid',64,88)
   assert.ok(!run(run(cannon,27,36),64,1))
 })
-test('自爆随子移动，第五个后续己方回合爆炸，被提前吃掉则取消',()=>{
+test('自爆随子移动，对方第五手结束后爆炸，被提前吃掉则取消',()=>{
   const g=init('bomb')
   const n=use(run(g,54,45),'bomb',82)
   const early=run(n,19,82)
   assert.ok(!early.fx.some(e=>e.kind==='burst'))
   const line=[g,n]
-  for(const [a,b] of [[27,36],[82,65],[29,38],[56,47],[31,40],[58,49],[33,42],[60,51],[35,44],[62,53]] as const){
+  for(const [a,b] of [[27,36],[82,65],[29,38],[56,47],[31,40],[58,49],[33,42],[60,51],[35,44]] as const){
     line.push(run(line.at(-1)!,a,b))
   }
   const end=line.at(-1)!
@@ -114,8 +114,9 @@ test('自爆随子移动，第五个后续己方回合爆炸，被提前吃掉�
 test('自爆无视阵营和边线，丢将判负，两将同归判和',()=>{
   for(const [king,expected] of [[4,'black'],[67,undefined]] as const){
     const g=init('bomb','general')
-    g.pieces=setup({4:king,20:85,27:76,28:56}).pieces.map(p=>p.at===76?{...p,bomb:1}:p)
-    const n=run(g,56,47)
+    g.turn='black'
+    g.pieces=setup({4:king,11:27,20:85,27:76,28:56}).pieces.map(p=>p.at===76?{...p,bomb:1}:p)
+    const n=run(g,27,36)
     assert.equal(n.end,'goal');assert.equal(n.winner,expected)
     assert.equal(canCast(n),false)
   }

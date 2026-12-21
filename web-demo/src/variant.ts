@@ -9,7 +9,7 @@ import {opposite,type Step} from './rules/movement.ts'
 import {drawLimit,repetition,countedPlies} from './rules/adjudication.ts'
 
 import {boardOf,checked,combination,combos,homeAllowed,horseBanPlies,path,revivalPoint,row} from './variantMoves.ts'
-import {cast,guarded,hit,mergedLoan,resolveEffects,type Effect} from './variantSkills.ts'
+import {cast,guarded,hit,mergedLoan,detonate,resolveEffects,type Effect} from './variantSkills.ts'
 import {checkKey,goalOutcome,goals,type Goal} from './variantGoals.ts'
 export {boardOf,checked,combination,combos,path,revivalPoint}
 export const groups=[
@@ -20,11 +20,11 @@ export const groups=[
     ['elephant','飞象过河','解除河界限制，默认仍受象眼限制'],
     ['freeHorse','马不蹩腿','马步不再受马腿阻挡，借马也适用'],
     ['freeEye','象不塞眼','斜走两格时可以越过象眼的棋子'],
-    ['mortar','迫击炮','隔子吃后留在原位，接下来己方 5 回合可移动、不能吃子'],
+    ['mortar','迫击炮','隔子吃后留在原位，随后 5 回合禁吃子，可以移动'],
     ['eight','八方士','士、仕可向周围八方向走一步，不能出九宫'],
     ['diagonal','长斜象','象、相沿斜线走任意格，可过河，遇子不能穿越'],
     ['step','象直行','象、相额外可向上下左右走一格'],
-    ['openingHorse','开局禁炮打马','双方合计前 5 手，炮不能隔子打马，第 6 手起解除'],
+    ['openingHorse','开局禁炮打马','前 5 回合（双方各走 5 次）禁止炮打马，第 11 手起解除'],
     ['blast','炮吃炮座','隔子吃时一并吃掉炮座，不能以将帅作炮座']]},
   {title:'技能',icon:'术',items:[
     ['borrow','借马','走前或走后施放，两回合内可借马步一次，只能走空点，可将军'],
@@ -32,7 +32,7 @@ export const groups=[
     ['freeze','定身','禁止一枚敌子行动三个敌方回合'],
     ['mute','禁吃','一枚敌子三个回合内只能走空点'],
     ['shield','护盾','己方一子三回合内抵挡一次吃子，攻击者退回原位'],
-    ['bomb','自爆','五回合后以该子为中心炸毁周围九格，提前阵亡则取消'],
+    ['bomb','自爆','对方第 5 次行棋后炸毁自身及周围八格，提前阵亡则取消'],
     ['cupid','丘比特之箭','依次点选 A 和 B。A 有三条命，无法吃子，B 阵亡时 A 也阵亡'],
     ['revive','复活','尽量在安全位置复活一枚已阵亡棋子，大子复活会被定身'],
     ['clean','净化','移除一枚己方棋子的负面效果，并提供一回合护盾']]},
@@ -48,7 +48,8 @@ export const groups=[
 export type Flag=typeof groups[number]['items'][number][0]
 export type Skill=typeof groups[1]['items'][number][0]
 export const isSkill=(op:string):op is Skill=>groups[1].items.some(([k])=>k===op)
-export type Setup={flags:Flag[]; veil:'none'|'camp'|'mixed'; goal:Goal; pairs:Step[]}
+// legacyTiming 只在读取旧记录时恢复，validateSetup 会丢弃外部传入的标记。
+export type Setup={legacyTiming?:true;flags:Flag[]; veil:'none'|'camp'|'mixed'; goal:Goal; pairs:Step[]}
 export const blank=():Setup=>({flags:[],veil:'none',goal:'normal',pairs:[]})
 export const creationDefaults=():Setup=>({...blank(),flags:['openingHorse']})
 export const special=(s:Setup)=>!!(s.flags.length||s.veil!=='none'||s.goal!=='normal'||s.pairs.length)
@@ -96,7 +97,7 @@ function join(g:Variant,a:Piece,b:Piece,pre:boolean){
 export function variantKey(g:Variant){
   const pieces=g.pieces.map(p=>[p.at,p.side,p.kind,p.extra,p.covered,p.frozen,p.muted,p.shield,p.lives,p.bond,p.bomb,p.loan?.kind,p.loan?.turns,p.checkAs].join(':')).sort()
   // 禁令到期前后可行着法不同，不能把两段棋形合计为重复。
-  const restricted=g.ply<horseBanPlies&&g.rules.flags.includes('openingHorse')
+  const restricted=g.ply<horseBanPlies(g.rules)&&g.rules.flags.includes('openingHorse')
   return JSON.stringify([g.turn,pieces,g.stats,restricted])
 }
 export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
@@ -224,7 +225,7 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     dead.push(q)
     note+=(q===base?' · 炮座':' · ')+(q.side===side?'误伤':'吃')+q.name
   }
-  pieces=resolveEffects(pieces,side,dead,fx,op==='walk'?p?.id:undefined)
+  pieces=resolveEffects(pieces,side,dead,fx,op==='walk'?p?.id:undefined,rules.legacyTiming)
   // 在本手效果倒计时之后施加。护盾挡住的炮击没有吃子，不触发禁吃。
   if(fx.some(e=>e.kind==='mortar')){
     pieces=pieces.map(q=>q.at===from?{...q,muted:5}:q)
@@ -249,8 +250,15 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     pieces=pieces.map(q=>q.side===enemy&&q.checkAs?{...q,checkAs:undefined}:q)
   const check=!kingLost&&checked(pieces,enemy,rules)
   if(!allowCycle&&check&&g.mustVary===side)return
+  let otherStats=g.stats[enemy]
   if(dead.length){
-    stats.score+=dead.filter(q=>q.side===enemy&&q.kind!=='general').length
+    // 现在炸弹在对手落子后引爆，炸掉的敌子仍归施放方，自毁和误伤不加分。
+    const split=rules.legacyTiming?undefined:fx.find(e=>e.kind==='burst')?.firstLoss
+    stats.score+=dead.filter((q,i)=>i<(split??dead.length)&&q.side===enemy&&q.kind!=='general').length
+    if(split!==undefined){
+      const count=dead.slice(split).filter(q=>q.side===side&&q.kind!=='general').length
+      otherStats={...otherStats,score:otherStats.score+count}
+    }
     grave=[...grave,...dead.filter(q=>q.kind!=='general'&&!q.covered)]
   }
   if(rules.goal==='checks'){
@@ -258,7 +266,7 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     if(check&&!allowCycle&&stats.checks.includes(stamp))return
     stats.checks=check?[...stats.checks,stamp]:[]
   }
-  return {pieces,turn:enemy,rules,pool,grave,fx,varying:g.mustVary===side,previousChecks:g.stats[side].checks,stats:{...g.stats,[side]:stats},note:labels[side]+note,
+  return {pieces,turn:enemy,rules,pool,grave,fx,varying:g.mustVary===side,previousChecks:g.stats[side].checks,stats:{...g.stats,[side]:stats,[enemy]:otherStats},note:labels[side]+note,
     action,capturedId:taken?.id,last:{from,to},checked:check,ply:g.ply+1,quiet:dead.length?0:g.quiet+1}
 }
 // 预警只模拟原地爆炸。实际行棋时仍按走后的棋位重新验将，允许移开炸弹、挡线或移将。
@@ -267,11 +275,16 @@ export function blastWarning(g:Variant){
   const warnings:string[]=[]
   for(const p of g.pieces){
     if(!p.bomb)continue
-    const instant=g.pieces.map(q=>({...q,bomb:q===p?1:undefined}))
-    const after=resolveEffects(instant,p.side,[],[])
-    if(after.some(q=>q.kind==='general'&&q.side===p.side)&&!checked(g.pieces,p.side,g.rules)&&checked(after,p.side,g.rules)){
-      warnings.push(labels[p.side]+p.name+'（位置 '+p.at+'）'+(p.bomb===1?'本方下次落子后':p.bomb+' 回合后')+'自爆会导致己方被将，请提前防范')
+    const trigger=g.rules.legacyTiming?p.side:opposite(p.side)
+    const after=detonate(g.pieces,[p])
+    const risks:string[]=[]
+    for(const side of ['red','black'] as const){
+      if(!after.some(q=>q.kind==='general'&&q.side===side))risks.push(labels[side]+'将帅会被炸掉')
+      else if(!checked(g.pieces,side,g.rules)&&checked(after,side,g.rules))risks.push(labels[side]+'会被将')
     }
+    const when=p.bomb===1?(trigger===g.turn?'本手':'下次行棋')+'结束后':'再走 '+p.bomb+' 回合后'
+    if(risks.length||p.bomb===1)warnings.push(labels[p.side]+p.name+'（位置 '+p.at+'）将在'+labels[trigger]+when+'自爆'+
+      (risks.length?'，按当前局面'+risks.join('、')+'，请提前防范':''))
   }
   return warnings.join('。')
 }
@@ -446,8 +459,9 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   return a.skill===undefined?n:afterSkill(n,a.skill)
 }
 // null 为联机公开棋谱，不创建实战底牌。缺少底牌的旧本地记录按已经发生的事件迁移。
-export function variantReplay(s:Setup,fen:string|undefined,list:Play[],deal?:Deal|null){
+export function variantReplay(s:Setup,fen:string|undefined,list:Play[],deal?:Deal|null,legacy=false){
   const history=[begin(s,fen,deal??null)]
+  if(legacy)history[0]!.rules.legacyTiming=true
   for(const a of list){
     const next=advance(history.at(-1)!,a,true)
     if(!next)throw Error('记录中有非法操作')

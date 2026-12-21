@@ -35,13 +35,17 @@ test('图三四 黑马有炮生根，卒引信不能预先扣减，爆炸露将�
   const g=begin({...blank(),flags:['bomb','aa']})
   g.pieces=setup({0:0,2:2,3:3,4:4,5:5,6:6,8:25,9:19,1:20,7:24,11:27,12:29,13:31,14:33,15:35,16:81,17:65,18:83,19:84,20:85,22:87,24:88,25:67,27:54,28:56,29:58,30:60,31:62}).pieces
   g.pieces.find(p=>p.at===84)!.extra='advisor'
-  g.pieces.find(p=>p.at===31)!.bomb=1
+  g.pieces.find(p=>p.at===31)!.bomb=2
   const n=walk(g,88,25)
   assert.match(blastWarning(n),/黑方卒.*自爆.*被将/)
   assert.equal(tacticalBoard(n).captureInfo(n.pieces,25,24)?.root,'protected')
   assert.ok(!threats(n,'red').has(24))
   assert.ok(!analyse(g,n,11).hits.includes('skewer'))
-  assert.equal(previewAction(n,move(4,13)),undefined)
+  assert.ok(previewAction(n,move(4,13)))
+  const ready=walk(n,27,36)
+  assert.match(blastWarning(ready),/红方本手结束后自爆.*黑方会被将/)
+  const blast=walk(ready,54,45)
+  assert.ok(blast.checked&&blast.turn==='black'&&blast.fx.some(e=>e.kind==='burst'))
   n.pieces.find(p=>p.at===31)!.bomb=2
   assert.ok(previewAction(n,move(4,13)))
   assert.match(blastWarning(n),/2 回合/)

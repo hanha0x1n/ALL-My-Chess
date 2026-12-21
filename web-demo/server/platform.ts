@@ -70,7 +70,7 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     const view=room.view(room.host,now)
     check(view.game.end,'尚未结束')
     const {steps,plays,setup,fen,opening,game}=view
-    const record=JSON.stringify({steps,plays,setup,fen,opening,end:game.end,winner:game.winner})
+    const record=JSON.stringify({timing:setup?2:undefined,steps,plays,setup,fen,opening,end:game.end,winner:game.winner})
     const winner=game.winner==='red'?red:game.winner==='black'?black:null
     const results=new Map<string,Ladder['last']>()
     db.exec('BEGIN IMMEDIATE')

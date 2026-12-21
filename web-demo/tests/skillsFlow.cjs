@@ -35,12 +35,27 @@ async function run(){
   const checkWidth=()=>p.evaluate(()=>document.documentElement.scrollWidth-innerWidth).then(x=>assert.ok(x<=1,'overflow '+x))
   try{
     const launch=async(flags,ai=false)=>{
-      await create(true);await click('创造模式');await click('技能')
+      await create(true);await click('创造模式')
+      if(flags.includes('复活'))await flag('开局禁炮打马') // 专测炮打马后的挡吃和复活
+      await click('技能')
       for(const k of flags)await flag(k)
       await checkWidth();await shot('setup-'+flags.length)
       await click('选择对手');await click(ai?'人机对战':'本机双人');await click('开始对局');await turn(0)
     }
     const move=async(a,b)=>{await tap(a);await tap(b)}
+    await launch(['自爆'])
+    await move(54,45);await click('跳过');await move(27,36);await click('自爆');await tap(1)
+    for(const [i,[a,b]] of [[56,47],[29,38],[58,49],[31,40],[60,51],[33,42],[62,53],[35,44]].entries()){
+      await move(a,b);await turn(i+3)
+      if(i%2===0)await click('跳过')
+    }
+    await p.getByRole('alert').filter({hasText:'红方本手结束后自爆'}).waitFor()
+    await checkWidth();await shot('blast-warning')
+    await p.reload();await click('继续特殊对局');await turn(10)
+    await move(82,65);await turn(11)
+    assert.equal(await p.locator('.effect.bomb').count(),0)
+    await p.close()
+    console.log('OK 黑方自爆在红方第五次行棋前预警，刷新后按期爆炸')
     await launch(['定身','禁吃','借马','借車','护盾','自爆','丘比特之箭','复活','净化'])
     const top=async()=>Math.round((await p.locator('.boardbox').boundingBox()).y)
     const before=await top()
@@ -89,10 +104,14 @@ async function run(){
     await click('借車');await tap(54);await move(54,55);await turn(2)
     const choices=await list()
     assert.equal(choices[0].before.op,'borrowRook')
-    assert.equal(choices[1].before.op,'borrow')
-    assert.ok(choices.every(x=>!x.skill))
+    // 进阶会按收益决定借步时机，具体的走前强杀由 variantAIFlow 单独验证。
+    assert.ok(!choices[0].skill)
+    assert.ok(choices.every(x=>!(x.before&&x.skill)))
+    const {variantReplay}=await import('../src/variant.ts')
+    const frames=variantReplay((await read()).launch.setup,undefined,choices)
+    assert.equal(frames.at(-1).turn,'red')
     await shot('aiLoan')
-    console.log('OK 走前玩家借車、人机借马，双方均未重复施放')
+    console.log('OK 走前玩家借車、人机合法应手，双方均未重复施放并可重演')
     assert.deepEqual(errors,[])
   }catch(e){
     if(!p.isClosed()){console.error(await p.locator('body').innerText(),errors);await shot('error')}

@@ -3,7 +3,7 @@ import type {Piece,Side} from './pieces.ts'
 import type {Cast,Variant} from './variant.ts'
 import {revivalPoint,revived,row} from './variantMoves.ts'
 
-export type Effect={kind:'block'|'mortar'|'burst'|'revive'|'shield'|'heart'|'fuse'|'clean'|'loss';at:number;from?:number}
+export type Effect={kind:'block'|'mortar'|'burst'|'revive'|'shield'|'heart'|'fuse'|'clean'|'loss';at:number;from?:number;firstLoss?:number}
 export const guarded=(p:Piece)=>!!p.shield||(p.lives??0)>1
 export function hit(p:Piece):Piece{
   return p.shield?{...p,shield:undefined}:{...p,lives:p.lives!-1}
@@ -53,18 +53,26 @@ export function cast(g:Variant,a:Cast,fx:Effect[]){
   return {pieces:g.pieces.map(q=>q===p?next:q),grave,name:p.name}
 }
 const dec=(n:number|undefined)=>n&&n>1?n-1:undefined
-export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[],moved?:number){
+export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[],moved?:number,legacy=false){
   const bursts:Piece[]=[]
-  let pieces=input.map(p=>{
-    // 防护按对方的行动计时。定身、禁吃与引信按所属方的后续行动计时。
+  const pieces=input.map(p=>{
+    // 引信在对手落子后结算，持有者移动炸弹后，对手仍有一次应对机会。
+    if(p.bomb&&(legacy?p.side===side:p.side!==side)){
+      if(p.bomb===1)bursts.push(p)
+      p={...p,bomb:dec(p.bomb)}
+    }
     if(p.side!==side)return p.shield?{...p,shield:dec(p.shield)}:p
-    if(!p.frozen&&!p.muted&&!p.bomb&&!p.loan)return p
-    if(p.bomb===1)bursts.push(p)
+    if(!p.frozen&&!p.muted&&!p.loan)return p
     const used=p.id===moved&&!!p.loan
     const loan=!used&&p.loan&&p.loan.turns>1?{...p.loan,turns:p.loan.turns-1}:undefined
-    return {...p,frozen:dec(p.frozen),muted:dec(p.muted),bomb:dec(p.bomb),loan,
+    return {...p,frozen:dec(p.frozen),muted:dec(p.muted),loan,
       checkAs:used?p.loan?.kind:undefined}
   })
+  return detonate(pieces,bursts,dead,fx)
+}
+// 预警复用爆炸与殉情结算，不提前扣除禁吃、护盾等效果。
+export function detonate(input:Piece[],bursts:Piece[],dead:Piece[]=[],fx:Effect[]=[]){
+  let pieces=input
   function removeWhen(predicate:(p:Piece)=>boolean){
     pieces=pieces.filter(p=>{
       if(!predicate(p))return true
@@ -86,7 +94,7 @@ export function resolveEffects(input:Piece[],side:Side,dead:Piece[],fx:Effect[],
   if(dead.length)hearts()
   for(const bomb of bursts){
     if(!pieces.some(q=>q.id===bomb.id))continue
-    fx.push({kind:'burst',at:bomb.at})
+    fx.push({kind:'burst',at:bomb.at,firstLoss:dead.length})
     removeWhen(p=>Math.abs(row(p.at)-row(bomb.at))<=1&&Math.abs(p.at%9-bomb.at%9)<=1)
     hearts()
   }

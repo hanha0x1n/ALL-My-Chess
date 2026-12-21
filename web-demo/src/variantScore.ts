@@ -57,8 +57,9 @@ export function evaluate(g:Variant,side:Side){
       score+=expected+sign*(1+worth(p)*.055)
     }else score+=sign*active(p,g)
     if(p.bomb){
+      const imminent=p.bomb===1&&(g.rules.legacyTiming?p.side===g.turn:p.side!==g.turn)
       for(const q of g.pieces)if(near(p,q))
-        score-=(q.side===side?1:-1)*(q.kind==='general'?650:worth(q))*.68/p.bomb
+        score-=(q.side===side?1:-1)*(q.kind==='general'?650:worth(q))*(imminent?.94:.68)/p.bomb
     }
   }
   return score

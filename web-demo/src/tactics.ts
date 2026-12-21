@@ -226,7 +226,8 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     const newAttackers=new Set<number>()
     for (const target of targets) {
       const existed=before.pieces.some(p=>p.id===target.id)
-      const previousLines=existed ? priorBoard.attackers(before.pieces,target.at,before.turn) : []
+      // 用走后同一套限制核对走前棋位，排除禁炮打马到期时自动恢复的炮线。
+      const previousLines=existed ? attackers(before.pieces,target.at,before.turn) : []
       // 闪将时，让开将军线路的兵卒也可以抽子。只按本手新形成的合法威胁判定。
       let pin=false, rookThreat=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {

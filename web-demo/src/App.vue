@@ -69,7 +69,7 @@ function enterGuest(){
 const rememberResultOnce=rememberResult()
 const roomOptions=ref<RoomOptions>()
 const variant=ref<Launch>()
-const savedVariant=ref<{list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
+const savedVariant=ref<{timing?:number;list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
 const canResume=ref(false)
 const variantKey=localKey('xiangqi.variant.v9')
 function refreshVariant(){
@@ -91,7 +91,7 @@ function restoreVariant(){
     if(!Number.isInteger(c.preset)||!presets[c.preset]||
       (data.launch.level!==undefined&&(!Number.isInteger(data.launch.level)||!levels[data.launch.level]))||c.preset!==data.launch.preset||!Array.isArray(c.spent)||c.spent.length!==data.list.length||
       c.spent.some((n:number)=>!Number.isFinite(n)||n<0)||!Number.isFinite(c.elapsed)||typeof c.startBlack!=='boolean'||
-      (c.since!==null&&!Number.isFinite(c.since))||variantReplay(data.launch.setup,data.launch.fen,data.list,data.deal??undefined).at(-1)?.end)throw Error()
+      (c.since!==null&&!Number.isFinite(c.since))||variantReplay(data.launch.setup,data.launch.fen,data.list,data.deal??undefined,!data.timing).at(-1)?.end)throw Error()
     savedVariant.value=data;variant.value=data.launch
   }catch{warning.value='特殊对局记录无法恢复，可另开新局'}
 }

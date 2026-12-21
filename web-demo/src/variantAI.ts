@@ -1,5 +1,6 @@
 // 变体人机和支招共享选招。每层复用裁判试走，只比较公开信息；临时技能不写入原局。
 import {groups,variantKey,beforeChoices,beforeSkill,boardOf,candidates,actions,legalSuggestion,type Cast,type Play,type Variant} from './variant.ts'
+import {hasKind,path} from './variantMoves.ts'
 import {evaluate,loss,outcome,reveal,win} from './variantScore.ts'
 import {bestSkill} from './variantSkillAI.ts'
 export {evaluate} from './variantScore.ts'
@@ -62,6 +63,15 @@ export function analyseVariant(game:Variant,difficulty:number,limits:Limits={}){
       if(level>=2&&seen.size&&next.quiet&&seen.has(variantKey(next)))bias-=14
       const moved=next.pieces.find(p=>p.id===mover.id||p.veilId===mover.id||p.sources?.includes(mover.id))
       let risk=moved&&moved.side===side?loss(next,moved):0
+      // 开局以炮换有根的底马常常帮对方出車。只降低这种平兑的偏好，
+      // 保留白吃、迫击炮原地吃、换合成子、将军和达标获胜的机会。
+      const target=cells[action.to]
+      if(board.ply<16&&board.pieces.length>=24&&action.op==='walk'&&!preview.checked&&
+        target?.kind==='horse'&&!target.extra&&[1,7,82,88].includes(target.at)&&
+        moved?.at===action.to&&hasKind(mover,'cannon')&&(path(mover,action.to,cells,board.rules,board.ply)??-1)>=0&&
+        loss(preview,moved)>0){
+        bias-=level===0?68:level===1?32:24
+      }
       if(level===1||level===2){
         for(const p of next.pieces){
           if(p.side===side&&p!==moved&&!p.covered)risk=Math.max(risk,loss(next,p))
