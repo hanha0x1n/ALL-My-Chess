@@ -15,7 +15,7 @@ const password='test-only-phrase'
 async function pair(){
  const rooms=new Map<string,Room>()
  const hub=platform(rooms)
- const make=(login:string)=>hub.call({op:'register',login,password}) as Promise<Hub>
+ const make=(login:string)=>hub.call({op:'register',confirmation:password,login,password}) as Promise<Hub>
  const [a,b]=await Promise.all([make('alpha'),make('bravo')])
  const send=(who:Hub,op:string,body={})=>hub.call({op,token:who.token,...body}) as Promise<Hub>
  const library=(who:Hub)=>hub.call({op:'library',token:who.token}) as Promise<{games:Archive[];items:SyncItem[]}>
@@ -26,8 +26,8 @@ test('注册查重、多端会话、单独注销，跨账号不可见，重启�
  const path=join(dir,'test.sqlite')
  let hub=platform(new Map(),path)
  t.after(()=>{hub.close();rmSync(dir,{recursive:true,force:true})})
- const a=await hub.call({op:'register',login:'alpha',password}) as Hub
- await assert.rejects(hub.call({op:'register',login:'Alpha',password}))
+ const a=await hub.call({op:'register',confirmation:password,login:'alpha',password}) as Hub
+ await assert.rejects(hub.call({op:'register',confirmation:password,login:'Alpha',password}))
  await assert.rejects(hub.call({op:'login',login:'alpha',password:'no-access'}))
  const b=await hub.call({op:'login',login:'alpha',password}) as Hub
  await hub.call({op:'profile',token:b.token,name:'新昵称'})
@@ -113,7 +113,7 @@ test('旧积分不影响星级，排队按各自等待时间自动扩围，晋�
  let hub=platform(rooms,file)
  t.after(()=>{hub.close();rmSync(dir,{recursive:true,force:true})})
  const now=Date.now()
- const make=(login:string)=>hub.call({op:'register',login,password},now) as Promise<Hub>
+ const make=(login:string)=>hub.call({op:'register',confirmation:password,login,password},now) as Promise<Hub>
  const [a,b]=await Promise.all([make('one'),make('two')])
  hub.close()
  const db=new DatabaseSync(file)

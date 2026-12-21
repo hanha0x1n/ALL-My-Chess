@@ -28,6 +28,7 @@ async function run(){
       p.setDefaultTimeout(7000)
       p.on('pageerror',e=>errors.push(e.message))
       p.on('dialog',d=>d.accept())
+      await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await p.goto(url)
     }
     const password=p=>p.locator('input[type=password]')

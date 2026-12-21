@@ -6,7 +6,7 @@ async function run(){
  const {preview}=await import('vite')
  const site=path.resolve(process.argv[2]),out=path.resolve(process.argv[3])
  fs.mkdirSync(out,{recursive:true})
- const server=await preview({build:{outDir:path.resolve('dist-v1112')},preview:{host:'127.0.0.1',port:0}})
+ const server=await preview({build:{outDir:path.resolve('dist-v1113')},preview:{host:'127.0.0.1',port:0}})
  const url='http://127.0.0.1:'+server.httpServer.address().port
  const browser=await chromium.launch({channel:'msedge',headless:true})
  const a=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
@@ -26,12 +26,13 @@ async function run(){
   for(const p of [b,a]){
     p.setDefaultTimeout(10000)
     await p.goto(p===b?url:'https://localhost/')
-    await click(p,'棋友大厅')
+    if(p===a)await click(p,'联机设置 ＋')
     if(p===a)await p.locator('input[type=url]').fill('https://room.test/')
     await click(p,'注册账号')
     await p.getByLabel('账号',{exact:true}).fill(p===a?'deviceone':'webtwo')
-    await p.locator('input[type=password]').fill('example-test-pass')
-    await click(p,'完成注册')
+    await p.locator('input[type=password]').first().fill('example-test-pass')
+    await p.locator('input[type=password]').last().fill('example-test-pass')
+    await click(p,'完成注册');await click(p,'棋友大厅')
     await click(p,'开始匹配')
   }
   for(const p of [a,b])await p.getByText('普通排位',{exact:true}).waitFor()

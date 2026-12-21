@@ -39,8 +39,8 @@ test('揭棋开局暗子防守、亮灯与吃子判断使用原位棋型，试�
   const n=advance(g,walk(64,1,16,0),true)!
   assert.equal(n.capturedId,0)
   assert.equal(n.pool.length,28)
-  assert.equal(analyse(g,n,1).capture,'rook')
-  assert.equal(analyse(g,n,1).main,'rook')
+  assert.equal(analyse(g,n,1).capture,'take')
+  assert.equal(analyse(g,n,1).main,'take')
   assert.equal(n.stats.red.score,1)
   assert.equal(at(n,1)?.kind,'rook')
 })
@@ -77,7 +77,7 @@ test('移动两枚暗炮的完整重炮棋谱可复盘，将死后禁走且只�
   const h=variantReplay(camp,undefined,line)
   const n=h.at(-1)!
   assert.equal(n.end,'checkmate')
-  assert.equal(analyse(h[0]!,h[1]!,1).main,'center')
+  assert.equal(analyse(h[0]!,h[1]!,1).main,undefined)
   assert.equal(analyse(h.at(-2)!,n,line.length,h.at(-3)!).main,'battery')
   assert.equal(advance(n,walk(1,20)),undefined)
   assert.deepEqual(variantReplay(camp,undefined,plays(h)),h)

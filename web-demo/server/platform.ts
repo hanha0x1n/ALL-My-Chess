@@ -10,15 +10,15 @@ import type {Profile,SyncItem} from '../src/platformTypes.ts'
 
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw new RoomError(message)}
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
-const makeKey=(pass:string,salt:string)=>new Promise<Buffer>((resolve,reject)=>
+export const makeKey=(pass:string,salt:string)=>new Promise<Buffer>((resolve,reject)=>
   scrypt(pass,salt,64,(e,k)=>e?reject(e):resolve(k)))
 type User=Profile & {salt:string;secret:string}
 type Input=Record<string,unknown>
-const nickname=(name:unknown)=>{
+export const nickname=(name:unknown)=>{
   check(typeof name==='string'&&/^[\p{L}\p{N}_-]{2,16}$/u.test(name),'昵称需 2 至 16 个汉字、字母、数字或短横线')
   return name
 }
-export function platform(rooms:Map<string,Room>,file=':memory:'){
+export function openDatabase(file:string){
   if(file!==':memory:')mkdirSync(dirname(file),{recursive:true})
   const db=new DatabaseSync(file)
   db.exec(`
@@ -32,9 +32,17 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY,red TEXT,black TEXT,winner TEXT,ranked INTEGER,played INTEGER,record TEXT);
     CREATE TABLE IF NOT EXISTS items(uid TEXT,key TEXT,rev INTEGER,value TEXT,PRIMARY KEY(uid,key));
   `)
+  db.exec(`CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,stamp INTEGER,uid TEXT,action TEXT,detail TEXT,reason TEXT)`)
+  return db
+}
+export function platform(rooms:Map<string,Room>,file=':memory:'){
+  const db=openDatabase(file)
+  const blocked=(id:string)=>!!db.prepare('SELECT 1 FROM bans WHERE uid=?').get(id)
+  const active=(key:string,now:number)=>!!db.prepare('SELECT 1 FROM sessions WHERE key=? AND expires>?').get(key,now)
   // 保留原积分和棋谱，首次参与星级排位从黑铁Ⅳ开始。首次入队时间与心跳分开记录。
-  const waiting=new Map<string,{start:number;alive:number;tier:number}>()
-  const invites=new Map<string,{from:string;to:string;until:number}>()
+  const waiting=new Map<string,{start:number;alive:number;tier:number;key:string}>()
+  const invites=new Map<string,{from:string;to:string;until:number;key:string}>()
   const seats=new Map<string,Ticket>()
   const columns='u.id,u.login,u.name,u.wins,u.losses,u.draws,l.data'
   const profile=(row:Record<string,unknown>):Profile=>{
@@ -108,7 +116,7 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
   function auth(token:unknown,now:number){
     check(typeof token==='string'&&token.length===64,'请重新登录')
     const uid=db.prepare('SELECT uid FROM sessions WHERE key=? AND expires>?').get(digest(token),now)?.uid
-    check(typeof uid==='string','登录已过期，请重新登录')
+    check(typeof uid==='string'&&!blocked(uid),'登录已过期，请重新登录')
     return uid
   }
   // 双方均满足当前范围再配对。相同距离按入队顺序。轮询也触发复查，空队列无需计时器。
@@ -160,6 +168,11 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     db.prepare('INSERT OR REPLACE INTO items VALUES(?,?,?,?)').run(uid,key,rev+1,text)
     return {rev:rev+1}
   }
+  // 本机管理员可从另一条数据库连接注销会话。新登录不能继承已失效会话的排队或邀请。
+  function prune(now:number){
+    for(const [id,at] of waiting)if(now-at.alive>15000||!active(at.key,now)||at.tier!==find(id)?.ladder.tier)waiting.delete(id)
+    for(const [id,i] of invites)if(i.until<now||!active(i.key,now)||blocked(i.to))invites.delete(id)
+  }
   async function call(data:Input,now=Date.now()){
     const {op,token}=data
     if(op==='register'||op==='login'){
@@ -169,6 +182,7 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
       check(typeof password==='string'&&password.length>=8&&password.length<=128,'密码需 8 至 128 位')
       let uid:string
       if(op==='register'){
+        check(password===data.confirmation,'两次输入的密码不一致')
         const name=nickname(data.name||login.slice(0,16))
         const salt=randomBytes(16).toString('hex')
         const secret=(await makeKey(password,salt)).toString('hex')
@@ -177,17 +191,18 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
       }else{
         const u=db.prepare('SELECT * FROM users WHERE login=?').get(login) as User|undefined
         const hash=await makeKey(password,u?.salt??'no-user')
-        check(u&&timingSafeEqual(hash,Buffer.from(u.secret,'hex')),'账号或密码错误')
+        check(u&&db.prepare('SELECT 1 FROM users WHERE id=? AND secret=?').get(u.id,u.secret)&&timingSafeEqual(hash,Buffer.from(u.secret,'hex')),'账号或密码错误')
+        check(!blocked(u.id),'账号已封禁，请联系管理员')
         uid=u.id
       }
       const session=randomBytes(32).toString('hex')
       db.prepare('DELETE FROM sessions WHERE expires<=?').run(now)
       db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(session),uid,now+30*86400000)
+      prune(now)
       return {token:session,...state(uid,now)}
     }
     const uid=auth(token,now)
-    for(const [id,at] of waiting)if(now-at.alive>15000)waiting.delete(id)
-    for(const [id,i] of invites)if(i.until<now)invites.delete(id)
+    prune(now)
     if(op==='logout'){
       db.prepare('DELETE FROM sessions WHERE key=?').run(digest(String(token)))
       waiting.delete(uid)
@@ -199,7 +214,7 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
     if(op==='profile')db.prepare('UPDATE users SET name=? WHERE id=?').run(nickname(data.name),uid)
     else if(op==='queue'){
       check(free(uid),'请先完成当前对局')
-      if(!waiting.has(uid))waiting.set(uid,{start:now,alive:now,tier:find(uid)!.ladder.tier})
+      if(!waiting.has(uid))waiting.set(uid,{start:now,alive:now,key:digest(String(token)),tier:find(uid)!.ladder.tier})
       search(uid,now)
     }else if(op==='cancel')waiting.delete(uid)
     else if(op==='state')search(uid,now)
@@ -222,9 +237,9 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
         db.prepare('DELETE FROM friends WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?)').run(uid,other,other,uid)
         for(const [id,i] of invites)if([uid,other].includes(i.to)&&[uid,other].includes(i.from))invites.delete(id)
       }else if(op==='invite'){
-        check(link?.accepted&&free(uid)&&free(other)&&!waiting.has(uid),'请确认好友关系并先结束当前对局或排队')
+        check(!blocked(other)&&link?.accepted&&free(uid)&&free(other)&&!waiting.has(uid),'请确认好友关系并先结束当前对局或排队')
         check(![...invites.values()].some(i=>i.from===uid),'已有邀请等待回应')
-        invites.set(randomUUID(),{from:uid,to:other,until:now+120000})
+        invites.set(randomUUID(),{from:uid,to:other,key:digest(String(token)),until:now+120000})
       }else throw new RoomError('操作无效')
     }
     return state(uid,now)

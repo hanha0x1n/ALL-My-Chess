@@ -69,6 +69,7 @@ async function sequence(browser, url, touch) {
   const errors = []
   page.on('pageerror',e => errors.push(e.message))
   page.setDefaultTimeout(7000)
+  await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
   await page.goto(url)
   await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
   await page.locator('.token').first().waitFor()
@@ -458,6 +459,7 @@ async function run() {
     const page = await browser.newPage()
     const errors = []
     page.on('pageerror',e => errors.push(e.message))
+    await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     await page.goto(url)
     await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
     await page.locator('.token').first().waitFor()

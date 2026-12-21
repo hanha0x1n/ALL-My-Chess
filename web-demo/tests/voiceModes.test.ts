@@ -99,9 +99,9 @@ for(const veil of ['camp','mixed'] as const){
 }
 
 test('合成保留已有攻击，同时放出两条新攻击才报闪击',()=>{
-  for(const to of [25,33]){
-    const fen=toFen(setup({16:36,17:38,10:40,4:5,24:52,9:to}))
-    const h=variantReplay({...blank(),flags:['rh']},fen,[{from:38,to:52,op:'merge'}],null)
-    verify(h,to===25?[]:['reveal'])
+  for(const to of [34,42]){
+    const fen=toFen(setup({16:45,17:47,10:49,4:5,24:61,9:to}))
+    const h=variantReplay({...blank(),flags:['rh']},fen,[{from:47,to:61,op:'merge'}],null)
+    verify(h,to===34?[]:['reveal'])
   }
 })

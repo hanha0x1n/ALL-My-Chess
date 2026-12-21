@@ -1,6 +1,6 @@
 <!-- 创造与揭棋共用的对局页。服务器持有房间实战，沙盘与回放视图始终留在本机。 -->
 <script setup lang="ts">
-import {blockedCannonShot} from '../variantMoves'
+import {inHomeHalf,blockedCannonShot} from '../variantMoves'
 import {loanName} from '../pieces'
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
@@ -9,7 +9,7 @@ import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
 import {localKey,rememberResult} from '../platform'
 import {chooseCast,chooseBefore} from '../variantAI'
-import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
+import {beforeChoices,beforeSkill,openWindow,isLoan,type SkillWindow,type SkillPhase,canCast,casts,afterSkill,combos,blastWarning,repeatCheck,skillWindow,type Cast,type Skill,begin,previewAction,advance,plays,variantReplay,summary,names,groups, type Variant,type Launch,type Op,type Play} from '../variant'
 import {dealOf,trialStart,type Deal} from '../veil'
 import {labels,endings,type Side} from '../game'
 import {opposite,type Step} from '../rules/movement'
@@ -169,9 +169,11 @@ const stepCount=computed(()=>trial.value?trial.value.length-1:cursor.value??hist
 const advice=ref<Step>()
 const marked=computed(()=>new Set(skillTargets.value.filter(a=>selected.value===null||a.from===selected.value).map(a=>selected.value===null?a.from:a.to)))
 const stats=computed(()=>shown.value.stats[shown.value.turn])
+const danger=computed(()=>blastWarning(shown.value))
 const help=computed(()=>{
   if(shown.value.end)return (shown.value.end==='goal'?goalOutcome(shown.value)?.reason??'达成目标':endings[shown.value.end!])+' · '+(shown.value.winner?labels[shown.value.winner!]+'胜':'和棋')
   if(cursor.value!==undefined&&!trial.value)return shown.value.note??'初始局面'
+  if(shown.value.mustVary===shown.value.turn)return '长将请变招，本手不能继续将军'
   if(op.value==='merge')return selected.value===null?'选第一枚棋子，再选保留位置的第二枚':'选择保留位置的另一枚棋子'
   if(!trial.value&&bot.value)return '变体人机 · '+levels[l.level!]+' · 思考中…'
   const loan=shown.value.pieces.find(q=>q.at===selected.value)?.loan
@@ -269,6 +271,10 @@ function perform(a:Play,automatic=false){
   tick()
   if(simulated&&!trial.value||!simulated&&(liveBoard.value!==before||real.value.end||frozen.value||localWindow.value))return
   if(a.op==='walk'&&blockedCannonShot(before,a.from,a.to))return say('开局前 5 手不能炮打马，第 6 手起解除')
+  const source=before.pieces.find(p=>p.at===a.from)
+  if(a.op==='merge'&&before.pieces.some(p=>(p.at===a.from||p.at===a.to)&&!inHomeHalf(p)))return say('过河棋子不能参与合成')
+  if(a.op==='walk'&&source?.muted&&before.pieces.some(p=>p.at===a.to))return say('禁吃中，还剩 '+source.muted+' 回合')
+  if(danger.value&&before.pieces.some(p=>p.side===before.turn&&p.bomb===1)&&!previewAction(before,a)&&previewAction({...before,pieces:before.pieces.map(p=>p.bomb===1?{...p,bomb:2}:p)},a))return say('这一步自爆后会露将，请先解围')
   if(repeatCheck(before,a))return say('长将请变招，本次将军局面已经出现过')
   if(!simulated&&props.room){
     if(allowed.value){resetUI();void props.act?.({type:'variant',play:a})}
@@ -324,6 +330,7 @@ function select(at:number){
     if(p.side!==shown.value.turn||previewAction(shown.value,step))return perform(step)
   }
   if(p?.side===shown.value.turn&&(!p.covered||op.value==='walk')&&(selected.value===null||op.value!=='merge')){
+    if(op.value==='merge'&&!inHomeHalf(p))return say('过河棋子不能参与合成')
     if(p.frozen)return say('此子被定身')
     if(props.prefs.sound)playPiece('lift')
     selected.value=at;return
@@ -487,6 +494,7 @@ onUnmounted(()=>{clearAdvice();clearInterval(timer);clearTimeout(noteTimer);sile
           <b v-if="!shown.end" :class="shown.turn">{{labels[shown.turn]}}行棋</b>
           <span>{{help}}</span>
         </div>
+        <p v-if="danger" class="red" role="alert">{{danger}}</p>
         <p v-if="shown.quiet>=140&&!shown.end" class="red">连续 {{Math.floor(shown.quiet/2)}} 回合未吃子，满 90 回合判和</p>
         <p v-if="shown.rules.goal!=='normal'">{{goals[shown.rules.goal]}}　红 {{progress(shown,'red')}}　黑 {{progress(shown,'black')}}</p>
         <template v-if="!choosing">

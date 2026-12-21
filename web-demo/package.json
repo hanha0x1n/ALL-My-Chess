@@ -8,6 +8,7 @@
     "predev": "node tools/engine.mjs",
     "prebuild": "node tools/engine.mjs",
     "dev": "vite",
+    "admin": "node server/admin.ts",
     "rooms": "node server/serve.ts",
     "rooms:lan": "node server/serve.ts --lan",
     "build": "vue-tsc -b && vite build",

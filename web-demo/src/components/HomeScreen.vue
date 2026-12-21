@@ -6,7 +6,7 @@ import PositionEditor from './PositionEditor.vue'
 import {levels,type Options} from '../positionCode'
 import {presets} from '../localMatch'
 import {goals} from '../variantGoals'
-import {combos,begin,blank,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
+import {combos,begin,blank,creationDefaults,groups,special,summary,validateSetup,type Flag,type Launch} from '../variant'
 import type {RoomOptions} from '../roomProtocol'
 import type {Setup} from '../variant'
 const props=defineProps<{timedVariants?:boolean;summaryText?:string;warning?:string;resumeSpecial?:boolean
@@ -40,7 +40,7 @@ function choose(k:string){
   page.value='play'
   if(k==='hidden'){setup.value.veil='camp';page.value='hidden'}
   if(k==='custom'){editing.value=true;player.value='local'}
-  if(k==='create')page.value='create'
+  if(k==='create'){setup.value=creationDefaults();page.value='create'}
 }
 function back(){
   if(props.roomEditor&&(!editing.value||source.value==='custom'))return emit('closeEditor')
@@ -129,8 +129,8 @@ function go(){
         </div>
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
-        <button aria-label="棋友大厅" class="wide club" @click="emit('platform')"><b>棋友大厅</b><small>{{account?.profile.name??'账号'}}　/　排位　/　我的棋谱</small><span>›</span></button>
-        <p class="edition">中国象棋　/　v11.12</p>
+        <button aria-label="棋友大厅" class="wide club" @click="emit('platform')"><b>棋友大厅</b><small>{{account?.profile.name??'账号'}}　/　排位　/　历史对局</small><span>›</span></button>
+        <p class="edition">中国象棋　/　v11.13</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>
@@ -142,7 +142,7 @@ function go(){
               :aria-checked="setup.flags.includes(k)" @click="toggle(k)"><i></i></button>
           </div>
           <p v-if="tab===1">每方每种限用一次。借马、借車可在走前或走后施放，每手最多用一个技能。{{timedVariants===false?'不限时，手动跳过。':'每次选择限 5 秒，超时跳过。'}}除净化外不能选将帅。</p>
-          <p v-if="tab===2">每方最多合成三次。局内占一手，保留第二枚的位置。阵前通过编辑棋局合成，不能留在炮位。</p>
+          <p v-if="tab===2">两枚棋子都要在己方半场，过河后不能参与合成。每方最多合成三次。局内占一手，保留第二枚的位置。阵前通过编辑棋局合成，不能留在炮位。</p>
           <p class="goal-title">获胜条件</p>
           <div class="choices goals"><button v-for="(label,k) in goals" :key="k" :aria-pressed="setup.goal===k" @click="setup.goal=k">{{label}}</button></div>
           <p v-if="setup.goal==='checks'">同一方连续 12 手将军。重复的将军局面必须变招，不将军则从头累计。</p>

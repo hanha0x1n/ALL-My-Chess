@@ -5,7 +5,7 @@ import type { Clock } from './localMatch.ts'
 import type { Step } from './rules/movement.ts'
 
 // 特殊房间双方使用相同版本，保证五秒技能时限和棋谱格式一致。
-export const variantVersion=9140
+export const variantVersion=11130
 export const phrases = ['请多指教', '快点吧', '好棋', '稍等一下'] as const
 // 大厅和各玩法开房使用同一份配置。四位房号、密码与席位不属于棋局配置。
 export type RoomOptions={untimed?:boolean;preset:number;setup?:Setup;fen?:string}

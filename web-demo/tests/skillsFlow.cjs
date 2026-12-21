@@ -12,6 +12,7 @@ async function run(){
   let p
   const create=async(touch=false)=>{
     p=await browser.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},isMobile:touch,hasTouch:touch})
+    await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));await p.goto(url)
     await p.locator('.tiles').waitFor()
     await p.evaluate(()=>{

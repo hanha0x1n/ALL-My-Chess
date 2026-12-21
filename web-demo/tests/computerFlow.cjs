@@ -18,6 +18,7 @@ async function run(){
     p.on('pageerror',e=>errors.push(e.message))
     p.on('console',m=>{if(['error','warning'].includes(m.type())) console.log(m.type(),m.text().slice(0,140))})
     p.on('response',r=>{if(r.status()===404) console.log('missing',r.url())})
+    await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     await p.goto(url)
   }
   const shot=name=>p.screenshot({path:path.join(out,name+'.png'),fullPage:true})

@@ -56,6 +56,7 @@ async function run(){
           return play.call(this)
         }
       },{mode,hidden})
+      await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await page.goto(url)
       if(hidden)await click('继续特殊对局')
       else{

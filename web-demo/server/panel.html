@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>弈 · 本机管理台</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/panel.css"><script defer src="/panel.js"></script></head>
+<body>
+<header><b>弈</b><h1>中国象棋 · 管理台</h1><span>仅限本机</span><button hidden id="exit">退出</button></header>
+<main>
+<form id="auth"><h2>管理员登录</h2><p>复制本次启动窗口中的管理口令。关闭服务后口令失效。</p>
+<input id="key" type="password" required placeholder="管理口令" autocomplete="off"><button>进入管理台</button></form>
+<p role="status" id="msg"></p>
+<section hidden id="desk">
+<div class="row"><strong id="counts"></strong><button id="toggle">操作日志</button></div>
+<form id="search"><input id="query" placeholder="账号、昵称或完整 ID" maxlength="64"><button>搜索</button></form>
+<div class="scroll"><table><thead id="cols"></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+</section>
+<dialog><form id="change">
+<h2 id="title"></h2><p id="info"></p>
+<label>操作<select id="operation"></select></label>
+<label id="nickname">新昵称<input id="name" maxlength="16"></label>
+<div id="password"><label>新密码<input id="pass" type="password" autocomplete="new-password" maxlength="128"></label>
+<label>确认密码<input id="again" type="password" autocomplete="new-password" maxlength="128"></label></div>
+<div id="rank"><div class="row"><select id="tier" aria-label="段位"></select><select id="division" aria-label="小段"></select>
+<label>星数<input id="stars" type="number" step="1" min="0"></label></div>
+<p>保留战绩与连胜，重置晋级进度、暂存星和掉段保护。进行中的排位会从新段位结算。</p></div>
+<p id="note"></p>
+<label>操作原因<input id="reason" minlength="2" maxlength="120" required placeholder="写入日志，请勿填写密码"></label>
+<p id="err" role="alert"></p>
+<div class="row"><button type="button" id="cancel">取消</button><button id="save">确认操作</button></div>
+</form></dialog></main></body></html>

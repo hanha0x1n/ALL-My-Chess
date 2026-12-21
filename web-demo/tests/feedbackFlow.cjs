@@ -35,6 +35,7 @@ async function game(browser,url,touch) {
       return orig.call(this)
     }
   })
+  await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
   await page.goto(url)
   await click('设置')
   const change=name=>hit(page.getByRole('switch',{name}))

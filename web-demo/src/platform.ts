@@ -27,8 +27,8 @@ export function clearLogin(){
 export function endpoint(raw:string){
   if(!mobile)return ''
   let url:URL
-  try{url=new URL(raw.trim())}catch{throw Error('请输入房间服务的 HTTPS 地址')}
-  if(url.protocol!=='https:'||url.username||url.password)throw Error('请输入房间服务的 HTTPS 地址')
+  try{url=new URL(raw.trim())}catch{throw Error('请输入有效的 HTTPS 联机网址')}
+  if(url.protocol!=='https:'||url.username||url.password)throw Error('请输入有效的 HTTPS 联机网址')
   return url.origin
 }
 export async function api<T>(op:string,body:object={},origin=account?.origin??''):Promise<T>{
@@ -39,6 +39,10 @@ export async function api<T>(op:string,body:object={},origin=account?.origin??''
     const res=await fetch(endpoint(account?.origin??origin)+'/api/room/platform',{method:'POST',redirect:'error',cache:'no-store',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op,token:account?.token}),signal:controller.signal})
     const data=await res.json()
+    if(account&&data.error==='登录已过期，请重新登录'){
+      clearLogin()
+      location.reload()
+    }
     if(!res.ok||data.error)throw Error(data.error??'请检查服务版本')
     if(data.profile&&!data.profile.ladder)throw Error('请连接 v11.12 或更新的排位服务')
     return data

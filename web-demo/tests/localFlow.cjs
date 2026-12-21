@@ -30,6 +30,7 @@ async function sequence(browser,url,touch){
   const side=()=>page.locator('.point').first().getAttribute('data-at')
   const shot=n=>page.screenshot({path:path.join(out,n+(touch?'-phone':'-pc')+'.png')})
   const modal=()=>page.locator('dialog[open] h2').innerText()
+  await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
   await page.goto(url)
   await page.locator('.tiles').waitFor()
   await shot('home')

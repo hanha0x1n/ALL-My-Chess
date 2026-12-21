@@ -60,6 +60,7 @@ async function run(){
           return play.call(this)
         }
       })
+      await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await p.goto(apk && p===b?'https://localhost/':url)
       await click(p,'联机对战')
       if(apk&&p===b){

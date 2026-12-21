@@ -1,7 +1,7 @@
 <!-- 棋友大厅独立于棋盘。登录和退出后重新加载，单机、草稿、房间席位和待同步项均按账号隔离。 -->
 <script setup lang="ts">
 import {ref,shallowRef,computed,onMounted,onUnmounted,watch} from 'vue'
-import {account,api,mobile,signIn,clearLogin,endpoint,entries,sync,changeItem,resolveConflict,managedKey,type Entry} from '../platform'
+import {account,api,mobile,signIn,clearLogin,entries,sync,changeItem,resolveConflict,managedKey,type Entry} from '../platform'
 import type {Hub,Archive} from '../platformTypes'
 import {rankText,matchRange} from '../ranking'
 import RankPanel from './RankPanel.vue'
@@ -14,10 +14,10 @@ import {variantReplay} from '../variant'
 import {roomMode} from '../roomProtocol'
 import ChessBoard from './ChessBoard.vue'
 
-const emit=defineEmits<{back:[];enter:[];prefs:[raw:string|null]}>()
-const tabs=['对战','棋友','排行','棋谱','账号']
-const tab=ref(account?0:4),register=ref(false),login=ref(''),password=ref(''),nickname=ref(account?.profile.name??'')
-const friend=ref(''),address=ref(localStorage.getItem('xiangqi.hubServer')??'')
+const emit=defineEmits<{login:[];back:[];enter:[];prefs:[raw:string|null]}>()
+const tabs=['对战','棋友','排行','历史对局','账号']
+const tab=ref(account?0:4),nickname=ref(account?.profile.name??'')
+const friend=ref('')
 const state=shallowRef<Hub>(),me=computed(()=>state.value?.profile??account?.profile)
 // 离线重开显示上次成功同步的星级，排位成绩始终由服务端结算。
 watch(me,(profile,previous)=>{
@@ -38,7 +38,7 @@ const info=(g:Archive)=>roomMode(g.record)+' · '+g.opponent
 const result=(g:Archive)=>(g.record.winner?labels[g.record.winner]+'胜':'和棋')+' · '+(endings[g.record.end]??'终局')
 const date=(n:number)=>new Date(n).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const titles:Record<string,string>={prefs:'系统设置',position:'普通局面',variantPosition:'特殊局面',creation:'创造方案',star:'收藏',note:'批注'}
-const describe=(item:Entry)=>titles[item.key.split('.')[0]!]??'棋谱'
+const describe=(item:Entry)=>titles[item.key.split('.')[0]!]??'历史对局'
 function refresh(){data.value=entries();emit('prefs',localStorage.getItem(localKey(settingsKey)))}
 function review(g:Archive){
   try{
@@ -46,7 +46,7 @@ function review(g:Archive){
     frames.value=r.setup?variantReplay(r.setup,r.fen,r.plays??[],null):replay([...(r.opening??[]),...r.steps??[]],r.fen?fromFen(r.fen):undefined)
     selected.value=g;step.value=frames.value.length-1;note.value=String(value('note.'+g.id)??'')
     error.value=''
-  }catch{error.value='无法还原这份棋谱，原记录已保留'}
+  }catch{error.value='无法还原这局棋，原记录已保留'}
 }
 function modify(key:string,v:unknown){
   try{changeItem(key,v);refresh();status.value=account?'已保存，点同步可发送到其他设备':'已保存在本机'}
@@ -64,14 +64,6 @@ async function run(task:()=>Promise<void>){
   busy.value=true;error.value='';status.value='';generation++
   try{await task()}catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
-}
-async function authenticate(){
-  await run(async()=>{
-    const origin=endpoint(address.value)
-    const h=await api<Hub>(register.value?'register':'login',{login:login.value,name:nickname.value,password:password.value},origin)
-    if(mobile)localStorage.setItem('xiangqi.hubServer',origin)
-    signIn(h,origin);sessionStorage.setItem('open-club','yes');location.reload()
-  })
 }
 async function logout(){
   if(pending.value&&!confirm('仍有待同步内容，将留在本机该账号下。确认退出？'))return
@@ -158,7 +150,7 @@ onUnmounted(()=>{
 <section class="club">
   <div class="heading line">
     <h2><i class="stamp">弈</i> 棋友大厅</h2>
-    <button :disabled="busy" @click="close()">{{selected?'返回棋谱':state?.queued?'退出排队':'返回首页'}}</button>
+    <button :disabled="busy" @click="close()">{{selected?'返回历史对局':state?.queued?'退出排队':'返回首页'}}</button>
   </div>
   <div class="line identity">
     <span>{{me?.name??'本机游客'}} <small>{{account?(online?'在线':'本机缓存'):'单机可用'}}</small></span>
@@ -184,19 +176,14 @@ onUnmounted(()=>{
     </div>
   </div>
   <template v-else-if="tab===3">
-    <div class="line"><h3>我的棋谱 · {{records.length}}</h3><button :aria-pressed="favorites" @click="favorites=!favorites">只看收藏</button></div>
-    <p v-if="!records.length">{{favorites?'还没有收藏。':'完成一局后，来这里查看棋谱。'}}</p>
+    <div class="line"><h3>我的历史对局 · {{records.length}}</h3><button :aria-pressed="favorites" @click="favorites=!favorites">只看收藏</button></div>
+    <p v-if="!records.length">{{favorites?'还没有收藏。':'完成一局后，来这里查看历史对局。'}}</p>
     <button v-for="g in records" :key="g.id" class="record line" @click="review(g)"><span>{{info(g)}}<small>{{date(g.played)}}　{{g.ranked?'排位':'休闲'}}</small></span><b>{{result(g)}}</b></button>
   </template>
-  <form v-else-if="!account" @submit.prevent="authenticate">
-    <h3>{{register?'注册棋手账号':'登录棋手账号'}}</h3>
-    <p>游客存档留在本机。登录后可匹配、邀请好友和同步棋谱。</p>
-    <label v-if="mobile">平台服务地址<input type="url" v-model="address" placeholder="https://…" required></label>
-    <label>账号<input v-model.trim="login" minlength="3" maxlength="24" autocomplete="username" required placeholder="3 至 24 位字母、数字或下划线"></label>
-    <label v-if="register">昵称<input v-model.trim="nickname" maxlength="16" placeholder="可选"></label>
-    <label>密码<input type="password" v-model="password" minlength="8" maxlength="128" :autocomplete="register?'new-password':'current-password'" required placeholder="至少 8 位"></label>
-    <div class="line"><button type="button" @click="register=!register">{{register?'已有账号':'注册账号'}}</button><button class="primary" :disabled="busy">{{register?'完成注册':'登录'}}</button></div>
-  </form>
+  <div v-else-if="!account" class="block">
+    <p>游客的历史对局只保存在本机。登录后可匹配、邀请好友和同步历史对局。</p>
+    <button class="primary full" @click="emit('login')">登录或注册</button>
+  </div>
   <template v-else-if="tab===0&&me">
     <div class="block">
       <small>普通排位　/　慢棋</small>
@@ -231,7 +218,7 @@ onUnmounted(()=>{
   <template v-else-if="me">
     <h3>{{me.login}}</h3>
     <form class="line" @submit.prevent="command('profile',{name:nickname})"><input required aria-label="昵称" v-model.trim="nickname" minlength="2" maxlength="16"><button :disabled="busy">保存昵称</button></form>
-    <p>进入大厅时自动同步。棋谱、收藏、批注、已保存的摆棋与创造方案、主题和设置随账号保存。未结束的单机局只保存在本机。</p>
+    <p>进入大厅时自动同步。历史对局、收藏、批注、已保存的摆棋与创造方案、主题和设置随账号保存。未结束的单机局只保存在本机。</p>
     <button :disabled="busy" class="full" @click="logout">退出账号</button>
   </template>
 </section>
@@ -243,7 +230,7 @@ onUnmounted(()=>{
 button,input,textarea{font:inherit;min-height:42px;border:1px solid #b4bbac;border-radius:9px;padding:9px 12px;background:#fffaf0;color:var(--ink)}
 button{font-size:15px;white-space:nowrap;justify-content:center}
 button.primary,button[aria-pressed=true]{background:#155448;color:#fff;border-color:#155448}
-button:disabled{opacity:.52}nav{margin:4px 0 18px;gap:4px}nav button{flex:1;padding:8px 2px}
+button:disabled{opacity:.52}nav{margin:4px 0 18px;gap:4px}nav button:nth-child(4){flex:1.7}nav button{flex:1;padding:8px 2px}
 .identity{min-height:50px;color:#24584d;margin:7px 0}.identity small{margin-left:8px}
 .block{background:#f4ecd9;border-radius:12px;padding:16px 14px;margin:12px 0}
 p{font-size:14px;line-height:1.7;color:#415d55;margin:10px 0}

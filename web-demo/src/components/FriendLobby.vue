@@ -7,7 +7,7 @@ import { presets, type Settings } from '../localMatch'
 import { labels } from '../game'
 import { opposite } from '../rules/movement'
 import VariantMatch from './VariantMatch.vue'
-import {blank,special,summary,validateSetup,type Setup} from '../variant'
+import {blank,creationDefaults,special,summary,validateSetup,type Setup} from '../variant'
 import {roomMode,phrases,type RoomOptions} from '../roomProtocol'
 import HomeScreen from './HomeScreen.vue'
 import RoomModes from './RoomModes.vue'
@@ -26,7 +26,7 @@ watch(view,r=>{
   try{
     archive(r.game,{steps:r.steps,plays:r.plays,setup:r.setup,fen:r.fen,opening:r.opening,end:r.game.end,winner:r.game.winner},'好友联机')
     savedGame=id
-  }catch{error.value='本局棋谱未能归档'}
+  }catch{error.value='本局未能存入历史对局'}
 })
 watch(saved,(ticket,old)=>{if(viaHub&&old&&!ticket)emit('back')})
 const joining=ref(false)
@@ -42,7 +42,7 @@ const draft=ref<RoomOptions>(withTiming({...props.initial,preset:props.initial?.
 const editor=ref<{mode:'create'|'custom';setup:Setup;fen?:string}>()
 function editMode(mode:'create'|'custom'){
   const s=draft.value.setup
-  editor.value={mode,setup:s?.veil==='none'?validateSetup(s):blank(),fen:draft.value.fen}
+  editor.value={mode,setup:s?.veil==='none'?validateSetup(s):mode==='create'?creationDefaults():blank(),fen:draft.value.fen}
 }
 function applyEditor(setup:Setup,fen?:string){
   draft.value=withTiming({preset:draft.value.preset,setup:special(setup)?setup:undefined,fen})
@@ -134,7 +134,7 @@ onUnmounted(()=>{
       </div>
       <template v-if="!view">
         <p class="muted">两人一桌 · 通过房间号邀请好友</p>
-        <label v-if="native">房间服务地址
+        <label v-if="native">联机网址
           <input v-model="address" :disabled="!!saved || busy" placeholder="https://…" type="url" @change="probe">
         </label>
         <div class="statusline">
