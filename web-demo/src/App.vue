@@ -12,6 +12,9 @@ import { think, releaseEngine } from './engine'
 import { move } from './game'
 import { drawWarning } from './rules/adjudication'
 import { waitForMove } from './pace'
+import AccountEntry from './components/AccountEntry.vue'
+import PlatformHub from './components/PlatformHub.vue'
+import {account,localKey,changeItem,rememberResult} from './platform'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -55,11 +58,20 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
+const hub=ref(false)
+const entry=ref(!account)
+try{if(sessionStorage.getItem('guest'))entry.value=false}catch{/* 未授权存储 */}
+function enterGuest(){
+  entry.value=false
+  try{sessionStorage.setItem('guest','yes')}catch{/* 仍可离线玩 */}
+  if(!hub.value&&summary.value)show('load')
+}
+const rememberResultOnce=rememberResult()
 const roomOptions=ref<RoomOptions>()
 const variant=ref<Launch>()
 const savedVariant=ref<{list:Play[];deal?:Deal;clock:ReturnType<typeof newClock>}>()
 const canResume=ref(false)
-const variantKey='xiangqi.variant.v9'
+const variantKey=localKey('xiangqi.variant.v9')
 function refreshVariant(){
   variant.value=undefined;savedVariant.value=undefined;roomOptions.value=undefined
   try{canResume.value=!!localStorage.getItem(variantKey)}catch{canResume.value=false}
@@ -142,8 +154,14 @@ function store(key:string, value:string|null) {
 }
 function save() {
   if (!active.value) return
-  if (real.value.end) store(saveKey,null)
-  else store(saveKey,snapshot(live.value,clock.value,flipped.value))
+  if (real.value.end) {
+    store(localKey(saveKey),null)
+    try{
+      rememberResultOnce(real.value,{steps:stepsOf(live.value.history),fen:clock.value.fen,end:real.value.end,winner:real.value.winner},
+        clock.value.difficulty===undefined?'本机双人':'人机对战')
+    }catch{warning.value='本局未能归档，请检查设备空间'}
+  }
+  else store(localKey(saveKey),snapshot(live.value,clock.value,flipped.value))
 }
 let previous: ReturnType<typeof restore> | undefined
 const summary = ref('')
@@ -171,7 +189,9 @@ function show(kind?:Panel) {
 function changeOption(key:keyof Settings) {
   prefs.value[key] = !prefs.value[key]
   if (!prefs.value.sound) cancelPendingPlaces()
-  store(settingsKey,JSON.stringify(prefs.value))
+  if(store(localKey(settingsKey),JSON.stringify(prefs.value))){
+    try{changeItem('prefs',prefs.value)}catch{warning.value='同步队列写入失败'}
+  }
 }
 function clearBoardUI() {
   silence()
@@ -288,7 +308,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
-  if (friends.value || variant.value) return false
+  if (hub.value || friends.value || variant.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -315,13 +335,14 @@ function reconcile() {
 }
 let interval: number
 onMounted(()=>{
+  try{hub.value=sessionStorage.getItem('open-club')==='yes';sessionStorage.removeItem('open-club')}catch{/* 本机存储不可用时仍可选局 */}
   refreshVariant()
   try {
-    prefs.value = readSettings(localStorage.getItem(settingsKey))
-    const raw = localStorage.getItem(saveKey)
+    prefs.value = readSettings(localStorage.getItem(localKey(settingsKey)))
+    const raw = localStorage.getItem(localKey(saveKey))
     if (raw) {
-      try { remember(restore(raw)); show('load') }
-      catch { warning.value='旧棋谱无法恢复，请另开新局。' }
+      try { remember(restore(raw)); if(!entry.value&&!hub.value)show('load') }
+      catch { warning.value='旧对局记录无法恢复，请另开新局。' }
     }
   } catch { warning.value='本地存储不可用，无法读取进度。' }
   interval = window.setInterval(()=>{ if (active.value && !waiting.value && !real.value.end) tick() },150)
@@ -561,9 +582,11 @@ function returnToBoard() {
 </script>
 
 <template>
-  <VariantMatch v-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
+  <AccountEntry v-if="entry" :from-hub="hub" @guest="enterGuest"/>
+  <VariantMatch v-else-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
-  <HomeScreen v-else-if="!active" :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
+  <PlatformHub v-else-if="hub" @login="entry=true" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
+  <HomeScreen @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else :class="{ simulation: trial }">
     <header>
@@ -614,7 +637,7 @@ function returnToBoard() {
       <p v-else-if="reviewing">{{ shown.end && steps ? '可退回上一步进入沙盘' : shown.end ? '本局尚未走子' : '可从当前局面进入沙盘推演' }}</p>
       <p v-else-if="!shown.end && drawWarning(shown.trail)" class="warning">{{drawWarning(shown.trail)}}</p>
       <p v-else-if="prefs.legal && selected !== null" class="legend"><span class="safe">可走</span><span>可能丢子或换亏</span></p>
-      <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变棋谱</p>
+      <p v-else-if="trial && inReplay">从{{ cursor ? '第 ' + cursor + ' 手后' : '开局' }}推演，不改变原局</p>
       <p v-else-if="trial&&!clock.untimed">实战{{ labels[real.turn] }}计时中，己方剩 {{returnSeconds}} 秒自动返回</p>
       <p v-else-if="game.end">棋盘已锁定，可回放或重来。</p>
       <p v-else class="legend"><span v-if="prefs.lights">己方受威胁</span><span v-if="prefs.lights">对方受威胁</span></p>
@@ -694,8 +717,8 @@ function returnToBoard() {
         <p v-else-if="panel==='draw'">{{labels[real.turn]}}提议和棋，请{{labels[opposite(real.turn)]}}确认。</p>
         <p v-if="panel==='leave'">保存当前局面，下次可继续对局。</p>
         <p v-if="panel==='swap'">下一局下方执{{mine==='black'?'红':'黑'}}，由{{labels[live.history[0]!.turn]}}先行。当前对局将被替换。</p>
-        <p v-if="panel==='restart'">保留视角和计时设置，清空棋谱。</p>
-        <p v-if="panel==='discard'">新局会替换已保存的上一局，原棋谱将无法恢复。</p>
+        <p v-if="panel==='restart'">保留视角和计时设置，清空本局记录。</p>
+        <p v-if="panel==='discard'">新局会替换已保存的上一局，原对局记录将无法恢复。</p>
         <div class="results">
           <button @click="show()">{{ panel==='draw' ? '拒绝' : '取消' }}</button>
           <button class="primary" @click="confirm">{{panel==='draw'?'同意和棋':panel==='leave'?'保存并退出':panel==='discard'?'放弃并开局':'确认'}}</button>

@@ -23,7 +23,9 @@ export function tacticalBoard(g:Game){
   function capture(pieces:Piece[],from:number,to:number){
     const p=pieces.find(x=>x.at===from),victim=pieces.find(x=>x.at===to)
     if(!p||!victim||p.side===victim.side)return
-    const after=trial({pieces,turn:p.side},from,to)
+    // 判根只检查当下吃与回吃。不能预支对方下一手的引信结算。
+    const instant=pieces.some(q=>q.bomb)?pieces.map(q=>q.bomb?{...q,bomb:undefined}:q):pieces
+    const after=trial({pieces:instant,turn:p.side},from,to)
     if(!after||after.pieces.some(q=>q.id===victim.id))return
     const attacker=after.pieces.find(q=>q.id===p.id)
     const square=attacker?.at??to

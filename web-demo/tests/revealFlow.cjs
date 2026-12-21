@@ -44,6 +44,7 @@ async function run(){
         return play.call(this)
       }
     },{list,variant,swaps,mixed,bot})
+    await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     await p.goto(url)
     await click('继续特殊对局')
     await p.locator('.variant').waitFor()
@@ -91,12 +92,13 @@ async function run(){
     assert.deepEqual((await saved()).list[0],first)
     await click('悔棋')
     console.log('OK 取消选择、对方暗子不可揭、换落点和续局后身份相同')
-    await step(64,67);await heard('center')
+    await p.evaluate(()=>window.heard=[]);await step(64,67);await p.waitForTimeout(400)
+    assert.ok(!(await p.evaluate(()=>window.heard)).includes('/voice/center.wav'))
     await at(0).click();assert.ok(await p.locator('[data-at="9"].legal').count());await at(9).click()
     assert.equal((await saved()).list[1].op,'walk')
     await p.waitForFunction(()=>document.querySelectorAll('.hidden-face').length===28)
     await shot('unveiled')
-    console.log('OK 首点选中、暗俥误伤、恢复、当头炮、0 号位按車走')
+    console.log('OK 首点选中、暗俥误伤、恢复、暗炮不报当头炮、0 号位按車走')
     for(const at of [2,3]){
       await start([],true,false,[[1,at],[64,54]])
       await step(64,1);await heard('take')

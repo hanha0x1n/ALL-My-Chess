@@ -88,8 +88,9 @@ test('双方好友房校验双士过河，拒绝宫外跳转，回放和悔棋�
   assert.equal(r.view(a,22).plays?.length,8)
 })
 test('双士在宫外能斜行吃子和将军，试走与亮灯相符',()=>{
-  const fen=toFen(setup({4:4,20:86,19:22,21:84,7:14}))
-  const g=begin({...blank(),flags:['aa','advisor'],pairs:[{from:84,to:22}]},fen)
+  const fen=toFen(setup({4:4,20:86,19:76,21:84,7:14}))
+  const g=begin({...blank(),flags:['aa','advisor'],pairs:[{from:84,to:76}]},fen)
+  g.pieces=g.pieces.map(p=>p.at===76?{...p,at:22}:p)
   assert.ok(threats(g,'red').has(14))
   const n=walk(g,22,14)
   assert.equal(n.stats.red.score,1)

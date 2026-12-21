@@ -12,6 +12,7 @@ async function run(){
   let p
   const create=async(touch=false)=>{
     p=await browser.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},isMobile:touch,hasTouch:touch})
+    await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));await p.goto(url)
     await p.locator('.tiles').waitFor()
     await p.evaluate(()=>{
@@ -96,7 +97,7 @@ async function run(){
       await q.locator('[data-at="'+to+'"].legal').waitFor()
       await tap(to,q)
     }
-    await create(true);await click('创造模式');await flag('开局禁炮打马')
+    await create(true);await click('创造模式');assert.equal(await p.getByRole('switch',{name:/开局禁炮打马/}).getAttribute('aria-checked'),'true')
     await click('选择对手');await click('本机双人');await click('开始对局')
     const denied=async(from,to)=>{
       await tap(from)

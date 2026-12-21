@@ -30,6 +30,7 @@ async function run() {
           window.events.push('stop')
         }
       })
+      await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
       await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
       const hit = locator => touch ? locator.tap() : locator.click()

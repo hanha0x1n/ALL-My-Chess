@@ -4,7 +4,6 @@ import { tradesUp } from './pieces.ts'
 import type {captureInfo} from './rules/movement.ts'
 import {defenses,exposed,tacticalBoard} from './tacticalBoard.ts'
 import type {Variant} from './variant.ts'
-import {opening} from './pieces.ts'
 
 export const words = {
   take:'吃', rook:'吃車', check:'将军', again:'再将',
@@ -49,24 +48,26 @@ export function findFinishes(g:Game): Finish[] {
   if (g.end!=='checkmate' || !g.winner) return []
   const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
   const {attackers,simulate}=tacticalBoard(g)
-  const checks=attackers(g.pieces,king.at,g.winner)
+  const visible=(p:Piece)=>!p.covered&&p.id!==(g as Partial<Variant>).action?.draw
+  const checks=attackers(g.pieces,king.at,g.winner).filter(visible)
+  if(!checks.length)return []
   const hits=new Set<Finish>()
   if (checks.length>=2) hits.add('double')
   for (const piece of checks) {
     const x=col(piece.at)-col(king.at), y=row(piece.at)-row(king.at)
     if (has(piece,'cannon') && (!x||!y)) {
       const screen=ray(g.pieces,king.at,Math.sign(x),Math.sign(y))[0]!
-      if (screen.id!==piece.id && screen.side===g.winner) {
+      if (visible(screen)&&screen.id!==piece.id && screen.side===g.winner) {
         if (has(screen,'cannon')) hits.add('battery')
         if (has(screen,'horse') && Math.abs(screen.at-king.at)===(x ? 2 : 18)) hits.add('horse')
       }
     }
-    if (has(piece,'rook') && (!x||!y) && g.pieces.some(p=>has(p,'rook') && p.side===piece.side && p.id!==piece.id &&
+    if (has(piece,'rook') && (!x||!y) && g.pieces.some(p=>visible(p)&&has(p,'rook') && p.side===piece.side && p.id!==piece.id &&
       (x===0 ? Math.abs(col(p.at)-col(piece.at))===1 : Math.abs(row(p.at)-row(piece.at))===1) &&
       escapesWithout(p))) hits.add('stagger')
   }
   // 八角马与将帅在同一九宫的对角，最后将军的往往是另一子。
-  if (cornerSquare(king.at) && g.pieces.some(p=>p.side===g.winner && has(p,'horse') && !p.frozen && !p.muted &&
+  if (cornerSquare(king.at) && g.pieces.some(p=>visible(p)&&p.side===g.winner && has(p,'horse') && !p.frozen && !p.muted &&
     cornerSquare(p.at) && Math.abs(row(p.at)-row(king.at))===2 && Math.abs(col(p.at)-col(king.at))===2))
     hits.add('corner')
   const leader=g.pieces.find(p=>p.side===g.winner && p.kind==='general')
@@ -159,18 +160,20 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
   const action=(g as Partial<Variant>).action
   const source=before.pieces.find(p=>p.at===step.from)
   const moved=(!action||action.op==='walk')&&!(g as Partial<Variant>).fx?.some(e=>e.kind==='block'&&e.from!==undefined)
-  const victim=moved?(action?.taken!==undefined?opening().find(p=>p.id===action.taken):before.pieces.find(p=>p.at===step.to)):undefined
+  const victim=moved?before.pieces.find(p=>p.at===step.to):undefined
+  // 暗子和本手才翻面的子只作占位。真实吃子、将军和将死仍有基础提示。
+  const known=(p:Piece)=>!p.covered&&p.id!==action?.draw
   const openingPiece=source??actor
-  const capture=victim ? victim.side===before.turn?'take':has(victim,'rook') ? 'rook' : 'take' : undefined
+  const capture=victim ? victim.covered||victim.side===before.turn?'take':has(victim,'rook') ? 'rook' : 'take' : undefined
   const check=g.checked ? previous?.checked && previous.turn===g.turn ? 'again' : 'check' : undefined
   if (capture) hits.add(capture)
   if (check) hits.add(check)
   // 破士、破象只描述落子前已经明置的防守子，不能用吃完才知道的身份命名。
-  if (!before.pieces.find(p=>p.at===step.to)?.covered && victim?.side===g.turn) {
+  if (victim?.side===g.turn && !victim.covered) {
     if (victim.kind==='advisor') hits.add('advisor')
     if (victim.kind==='elephant') hits.add('elephant')
   }
-  if (moved && openingPiece && ply===1 && before.turn==='red' && before.pieces.length===32) {
+  if (moved && openingPiece && !openingPiece.covered && ply===1 && before.turn==='red' && before.pieces.length===32) {
     if (openingPiece.kind==='horse' && ((step.from===82 && step.to===65) || (step.from===88 && step.to===69))) hits.add('knight')
     if (openingPiece.kind==='elephant' && [83,87].includes(step.from) && step.to===67) hits.add('bishop')
     if (openingPiece.kind==='cannon' && [64,70].includes(step.from) && step.to===67) hits.add('center')
@@ -188,18 +191,31 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
       const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
       checking=attackers(g.pieces,king.at,before.turn)
       // 只检查此刻的合法反吃。原有的送子将军和闪将中白送抽子者都不报抽子。
-      allowPin=!checking.some(p=>exposed(g,p))
+      allowPin=checking.some(known)&&!checking.some(p=>exposed(g,p))
+      // 車将军时，将帅本身挡住了车线。只看其身后第一枚明子，不能跨过其他阻挡。
+      if(allowPin)for(const rook of checking){
+        if(!known(rook)||!has(rook,'rook'))continue
+        const dx=Math.sign(col(king.at)-col(rook.at)),dy=Math.sign(row(king.at)-row(rook.at))
+        if(dx&&dy)continue
+        const line=ray(g.pieces,rook.at,dx,dy)
+        if(line[0]!==king)continue
+        const target=line[1]
+        if(!target||target.side!==g.turn||!known(target)||!major(target)||target.shield||(target.lives??0)>1)continue
+        const clear=g.pieces.filter(p=>p!==king&&p!==target).map(p=>p===rook?{...rook,at:target.at}:p)
+        if(attackers(clear,target.at,g.turn).length)continue
+        hits.add(has(target,'rook')?'pinRook':has(target,'horse')?'pinHorse':'pinCannon')
+      }
       const horse=checking.length===1 ? checking[0] : undefined
-      if (horse && has(horse,'horse') && Math.abs(row(king.at)-row(horse.at))*Math.abs(col(king.at)-col(horse.at))===2) {
+      if (horse && known(horse) && has(horse,'horse') && Math.abs(row(king.at)-row(horse.at))*Math.abs(col(king.at)-col(horse.at))===2) {
         if (cornerSquare(horse.at)) hits.add('hook')
         if ([11,15,74,78].includes(horse.at)) hits.add('stable')
       }
     }
-    const targets=g.pieces.filter(p=>p.side===g.turn && major(p))
+    const targets=g.pieces.filter(p=>known(p) && p.side===g.turn && major(p))
     const priorActors=actor?origins(before,actor):[]
     const priorBoard=tacticalBoard(before)
     // X、Y 都是走前走后未动的敌方車马炮。逐对比较，防止原有攻击重复播报。
-    if(actor?.side===before.turn &&
+    if(actor?.side===before.turn && known(actor) &&
         !canTakeActor(g,actor))for (const [i,x] of targets.entries()) {
       for (const y of targets.slice(i+1)) {
         const cue=pairCue(g,actor,x,y)
@@ -214,6 +230,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
       // 闪将时，让开将军线路的兵卒也可以抽子。只按本手新形成的合法威胁判定。
       let pin=false, rookThreat=false
       for (const a of attackers(g.pieces,target.at,before.turn)) {
+        if(!known(a))continue
         const info=captureInfo(g.pieces,a.at,target.at)
         if (!info) continue
         const old=origins(before,a)

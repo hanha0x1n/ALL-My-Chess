@@ -6,7 +6,7 @@ import {start, move, labels, type Game} from './game.ts'
 import {parseFen,fromFen} from './positionCode.ts'
 import {isPosition} from './coordinates.ts'
 import {opposite,type Step} from './rules/movement.ts'
-import {drawLimit} from './rules/adjudication.ts'
+import {drawLimit,repetition,countedPlies} from './rules/adjudication.ts'
 
 import {boardOf,checked,combination,combos,homeAllowed,horseBanPlies,path,revivalPoint,row} from './variantMoves.ts'
 import {cast,guarded,hit,mergedLoan,resolveEffects,type Effect} from './variantSkills.ts'
@@ -20,7 +20,7 @@ export const groups=[
     ['elephant','飞象过河','解除河界限制，默认仍受象眼限制'],
     ['freeHorse','马不蹩腿','马步不再受马腿阻挡，借马也适用'],
     ['freeEye','象不塞眼','斜走两格时可以越过象眼的棋子'],
-    ['mortar','迫击炮','隔子吃时炮留在原位，平移照常'],
+    ['mortar','迫击炮','隔子吃后留在原位，接下来己方 5 回合可移动、不能吃子'],
     ['eight','八方士','士、仕可向周围八方向走一步，不能出九宫'],
     ['diagonal','长斜象','象、相沿斜线走任意格，可过河，遇子不能穿越'],
     ['step','象直行','象、相额外可向上下左右走一格'],
@@ -40,7 +40,7 @@ export const groups=[
     ['rh','車马','直线行車，也可以走马步'],
     ['rc','車炮','直线行車，也可以隔子吃'],
     ['hc','马炮','兼具马与炮的走法'],
-    ['aa','双士','己方五个士位间可跳转，另保留已开启的士步'],
+    ['aa','双士','可在己方九宫的中心和四个角之间任意跳。开启士可过河或八方士后，也能按相应走法移动'],
     ['ae','士象','兼具士象走法，可过河，默认仍受象眼限制'],
     ['ha','士马','兼具士与马的走法'],
     ['ce','象炮','兼具象与炮的走法']]}
@@ -50,6 +50,7 @@ export type Skill=typeof groups[1]['items'][number][0]
 export const isSkill=(op:string):op is Skill=>groups[1].items.some(([k])=>k===op)
 export type Setup={flags:Flag[]; veil:'none'|'camp'|'mixed'; goal:Goal; pairs:Step[]}
 export const blank=():Setup=>({flags:[],veil:'none',goal:'normal',pairs:[]})
+export const creationDefaults=():Setup=>({...blank(),flags:['openingHorse']})
 export const special=(s:Setup)=>!!(s.flags.length||s.veil!=='none'||s.goal!=='normal'||s.pairs.length)
 export const names=Object.fromEntries(groups.flatMap(g=>g.items.map(([key,label])=>[key,label]))) as Record<Flag,string>
 export function summary(s:Setup){
@@ -72,6 +73,7 @@ export interface Variant extends Game{
   rules:Setup
   pool:Piece[]
   previousChecks?:string[]
+  varying?:boolean
   grave:Piece[]
   fx:Effect[]
   stats:Record<Side,Stats>
@@ -80,7 +82,6 @@ export interface Variant extends Game{
   prepared?:Cast // 行棋前选好的技能，仅存在于当前手的临时局面
   action?:Play
   note?:string
-  keys:string[]
 }
 export type Launch={untimed?:boolean;setup:Setup;fen?:string;preset:number;black:boolean;level?:number}
 // 合成只接受两枚原子。落点保留第二枚的原位，记录来源，给成品独立编号。
@@ -102,7 +103,7 @@ export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
   if(fen!==undefined&&rules.veil!=='none')throw Error('揭棋使用完整开局，不能载入明棋局面')
   const base=fen===undefined?start():special(rules)?parseFen(fen):fromFen(fen)
   const stats=():Stats=>({merges:0,score:0,used:[],checks:[]})
-  const g:Variant={...base,rules,stats:{red:stats(),black:stats()},ply:0,quiet:0,keys:[],pool:[],grave:[],fx:[]}
+  const g:Variant={...base,rules,stats:{red:stats(),black:stats()},ply:0,quiet:0,pool:[],grave:[],fx:[]}
   for(const side of ['red','black'] as const){
     const own=g.pieces.filter(p=>p.side===side)
     if(!own.some(p=>p.kind==='general'))throw Error('需要红帅与黑将')
@@ -115,7 +116,7 @@ export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
   for(const pair of rules.pairs){
     const a=g.pieces.find(p=>p.at===pair.from),b=g.pieces.find(p=>p.at===pair.to)
     const pieces=a&&b&&join(g,a,b,true)
-    if(!a||!pieces)throw Error('阵前合成无效，落点须为参与合成的非炮棋子')
+    if(!a||!pieces)throw Error('阵前合成须两子都在己方半场，且不能留在炮位')
     g.pieces=pieces;g.stats[a.side].merges++
   }
   if(rules.veil!=='none'){
@@ -132,6 +133,11 @@ export function begin(input:Setup,fen?:string,deal?:Deal|null):Variant{
 // 一手只接受一种操作。回放仅能使用当手已经公开的暗子编号，房间不能指定揭子结果。
 type Resolution='live'|'replay'
 export function previewAction(g:Variant,a:Play){return transition(g,a)}
+
+// 只在宿主检查最终候选。公开局面允许的走法，揭出对方棋子后可能送将。
+export function legalSuggestion(game:Variant,play?:Play):Play|undefined{
+  return play&&previewAction(game,play)?play:actions(game).next().value
+}
 function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|undefined{
   if(g.end||!a||!isPosition(a.from)||!isPosition(a.to)||a.before!==undefined||a.skill!==undefined)return
   const {op,from,to}=a,side=g.turn,enemy=opposite(side),rules=g.rules
@@ -218,6 +224,10 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     note+=(q===base?' · 炮座':' · ')+(q.side===side?'误伤':'吃')+q.name
   }
   pieces=resolveEffects(pieces,side,dead,fx,op==='walk'?p?.id:undefined)
+  // 在本手效果倒计时之后施加。护盾挡住的炮击没有吃子，不触发禁吃。
+  if(fx.some(e=>e.kind==='mortar')){
+    pieces=pieces.map(q=>q.at===from?{...q,muted:5}:q)
+  }
   // 自爆也会炸掉尚未翻面的棋子。只在正式结算和回放时公开这些已阵亡的身份。
   if(mode){
     for(const [i,slot] of dead.entries()){
@@ -237,6 +247,7 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
   if(pieces.some(q=>q.side===enemy&&q.checkAs))
     pieces=pieces.map(q=>q.side===enemy&&q.checkAs?{...q,checkAs:undefined}:q)
   const check=!kingLost&&checked(pieces,enemy,rules)
+  if(!allowCycle&&check&&g.mustVary===side)return
   if(dead.length){
     stats.score+=dead.filter(q=>q.side===enemy&&q.kind!=='general').length
     grave=[...grave,...dead.filter(q=>q.kind!=='general'&&!q.covered)]
@@ -246,17 +257,35 @@ function transition(g:Variant,a:Play,mode?:Resolution,allowCycle=false):Variant|
     if(check&&!allowCycle&&stats.checks.includes(stamp))return
     stats.checks=check?[...stats.checks,stamp]:[]
   }
-  return {pieces,turn:enemy,rules,pool,grave,fx,previousChecks:g.stats[side].checks,stats:{...g.stats,[side]:stats},note:labels[side]+note,
-    action,capturedId:taken?.id,last:{from,to},checked:check,keys:g.keys,ply:g.ply+1,quiet:dead.length?0:g.quiet+1}
+  return {pieces,turn:enemy,rules,pool,grave,fx,varying:g.mustVary===side,previousChecks:g.stats[side].checks,stats:{...g.stats,[side]:stats},note:labels[side]+note,
+    action,capturedId:taken?.id,last:{from,to},checked:check,ply:g.ply+1,quiet:dead.length?0:g.quiet+1}
+}
+// 预警只模拟原地爆炸。实际行棋时仍按走后的棋位重新验将，允许移开炸弹、挡线或移将。
+export function blastWarning(g:Variant){
+  if(g.end)return ''
+  const warnings:string[]=[]
+  for(const p of g.pieces){
+    if(!p.bomb)continue
+    const instant=g.pieces.map(q=>({...q,bomb:q===p?1:undefined}))
+    const after=resolveEffects(instant,p.side,[],[])
+    if(after.some(q=>q.kind==='general'&&q.side===p.side)&&!checked(g.pieces,p.side,g.rules)&&checked(after,p.side,g.rules)){
+      warnings.push(labels[p.side]+p.name+'（位置 '+p.at+'）'+(p.bomb===1?'本方下次落子后':p.bomb+' 回合后')+'自爆会导致己方被将，请提前防范')
+    }
+  }
+  return warnings.join('。')
 }
 export function repeatCheck(g:Variant,a:Play){
-  if(g.rules.goal!=='checks')return false
+  if(g.rules.goal!=='checks'&&g.mustVary!==g.turn)return false
   const n=transition(g,a,undefined,true)
-  return !!n?.checked&&g.stats[g.turn].checks.includes(checkKey(n.pieces))
+  return !!n?.checked&&(g.mustVary===g.turn||g.stats[g.turn].checks.includes(checkKey(n.pieces)))
 }
 
 // 棋盘只枚举行棋和合成。行棋前的借步已计入当前棋子的走法。
 export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
+  for(const option of candidates(g,only,at))yield option.action
+}
+// 同时返回试走快照。搜索直接使用它，避免对同一候选重复验将和结算技能。
+export function* candidates(g:Variant,only?:Op,at?:number){
   if(g.end)return
   const merging=(!only||only==='merge')&&g.rules.flags.some(k=>Object.hasOwn(combos,k))
   const b=boardOf(g.pieces)
@@ -267,13 +296,15 @@ export function* actions(g:Variant,only?:Op,at?:number):Generator<Play>{
       for(let to=0;to<90;to++){
         if(path(p,to,b,g.rules,g.ply)===undefined)continue
         const a={op:'walk' as const,from,to}
-        if(transition(g,a))yield a
+        const next=transition(g,a)
+        if(next)yield {action:a,next}
       }
     }
     if(merging)for(const q of g.pieces){
       if(!combination(p,q))continue
       const a={op:'merge' as const,from,to:q.at}
-      if(transition(g,a))yield a
+      const next=transition(g,a)
+      if(next)yield {action:a,next}
     }
   }
 }
@@ -351,6 +382,7 @@ export function afterSkill(g:Variant,a:Cast):Variant|undefined{
   const result=cast({...g,turn:side},a,fx)
   if(!result||checked(result.pieces,side,g.rules))return
   const checkedNow=checked(result.pieces,g.turn,g.rules)
+  if(checkedNow&&g.varying)return
   const checks=[...g.previousChecks??[]]
   if(g.rules.goal==='checks'){
     if(checkedNow){
@@ -364,6 +396,7 @@ export function afterSkill(g:Variant,a:Cast):Variant|undefined{
   const n:Variant={...g,pieces:result.pieces,grave:result.grave,checked:checkedNow,fx:[...g.fx,...fx],
     note:g.note+' · '+names[a.op]+' '+result.name,action:{...g.action,skill},
     stats:{...g.stats,[side]:{...stats,used:[...stats.used,a.op],checks}}}
+  if(n.trail?.length)n.trail=[...n.trail.slice(0,-1),{...n.trail.at(-1)!,check:checkedNow}]
   carryDeal(g,n)
   settle(n)
   return n
@@ -386,7 +419,7 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   if(!special(g.rules)){
     if(a.op!=='walk')return
     const normal=move(g,a.from,a.to)
-    return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,keys:[],fx:[],grave:[],ply:g.ply+1,quiet:normal.trail?.length??0}
+    return normal&&{...normal,action:a,rules:g.rules,pool:[],stats:g.stats,fx:[],grave:[],ply:g.ply+1,quiet:normal.trail?.length??0}
   }
   if(!replay&&[a.draw,a.taken,a.base,a.burstLosses].some(x=>x!==undefined))return
   if(a.burstLosses!==undefined&&!Array.isArray(a.burstLosses))return
@@ -401,12 +434,14 @@ export function advance(g:Variant,a:Play,replay=false):Variant|undefined{
   if(!n)return
   carryDeal(g,n)
   settle(n)
-  if(!n.end&&n.quiet>=drawLimit)n.end='no-capture'
-  else if(!n.end&&n.quiet){
-    n.keys=[...g.keys,key(g)]
-    const current=key(n)
-    if(n.keys.filter(k=>k===current).length>=2)n.end='repetition'
-  }else n.keys=[]
+  // 同形不等于和棋。复用普通模式的循环责任判定，变体不套用普通棋的长捉规则。
+  n.trail=n.quiet?[...(g.trail??[]),{before:key(g),side:g.turn,check:!!n.checked,chased:[]}]:[]
+  if(!n.end){
+    const cycle=repetition(n.trail,key(n))
+    if(cycle?.end)n.end=cycle.end
+    else if(countedPlies(n.trail)>=drawLimit)n.end='no-capture'
+    else if(cycle?.mustVary||g.mustVary===n.turn)n.mustVary=cycle?.mustVary??n.turn
+  }
   return a.skill===undefined?n:afterSkill(n,a.skill)
 }
 // null 为联机公开棋谱，不创建实战底牌。缺少底牌的旧本地记录按已经发生的事件迁移。

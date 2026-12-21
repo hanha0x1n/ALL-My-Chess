@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { opening, start, type Game, type Piece } from '../game'
+import {changeItem,localKey} from '../platform'
 import { parseFen, toFen, draftKey } from '../positionCode'
 import {combos,begin,special,type Setup} from '../variant'
 import type {Step} from '../rules/movement'
@@ -77,7 +78,7 @@ function place(at:number){
 function action(mode:'save'|'load'|'import'|'copy'|'apply'){
   try {
     if(mode==='load'||mode==='import'){
-      const text=mode==='load'?localStorage.getItem(special(props.rules)?draftKey+".variant":draftKey):code.value
+      const text=mode==='load'?localStorage.getItem(localKey(special(props.rules)?draftKey+".variant":draftKey)):code.value
       if(!text) throw Error('没有可读取的局面')
       const [base,suffix,...rest]=text.split('|')
       if(!base||rest.length)throw Error('局面码错误')
@@ -97,7 +98,7 @@ function action(mode:'save'|'load'|'import'|'copy'|'apply'){
     const text=encode()
     code.value=text
     if(mode==='apply') emit('apply',base,pairs.value)
-    if(mode==='save'){localStorage.setItem(special(props.rules)?draftKey+".variant":draftKey,text);message.value='已保存到本机'}
+    if(mode==='save'){localStorage.setItem(localKey(special(props.rules)?draftKey+".variant":draftKey),text);changeItem(special(props.rules)?'variantPosition':'position',text);message.value='已保存到本机'}
     if(mode==='copy'){
       const manual=()=>message.value='请长按下方局面码手动复制'
       if(!navigator.clipboard){manual();return}

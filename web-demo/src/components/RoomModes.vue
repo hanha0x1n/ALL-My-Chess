@@ -22,7 +22,7 @@ function select(veil:'none'|'camp'|'mixed'){
     <p v-if="options.setup?.veil==='camp'">各方暗子分别混排，走后揭开。</p>
     <p v-else-if="options.setup?.veil==='mixed'">双方暗子混排，揭开后归实际阵营。</p>
     <p v-else-if="options.setup||options.fen">{{roomMode(options)}} · {{options.setup?summary(options.setup):'可叠加创造规则'}}</p>
-    <p v-else>标准开局，入座后房主可指定起始棋谱。</p>
+    <p v-else>标准开局，入座后房主可指定起始局面。</p>
   </fieldset>
   <p v-if="options.untimed">本局不限时 · 按房主系统设置</p>
   <fieldset v-else :disabled="disabled">

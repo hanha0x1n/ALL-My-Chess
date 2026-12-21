@@ -6,7 +6,9 @@ import {isPosition} from './coordinates.ts'
 
 export const combos={rh:'車马',rc:'車炮',hc:'马炮',aa:'双士',ae:'士象',ha:'士马',ce:'象炮'} as const
 const letters={rook:'r',horse:'h',cannon:'c',advisor:'a',elephant:'e',general:'k',pawn:'p'}
+export const inHomeHalf=(p:Piece)=>p.side==='red'?p.at>=45:p.at<45
 export function combination(a:Piece,b:Piece){
+  if(!inHomeHalf(a)||!inHomeHalf(b))return
   if(a.bond===b.id||b.bond===a.id||a.id===b.id||a.side!==b.side||[a,b].some(p=>p.covered||p.extra||p.frozen||p.muted))return
   const key=letters[a.kind]+letters[b.kind],other=letters[b.kind]+letters[a.kind]
   return (Object.keys(combos) as (keyof typeof combos)[]).find(k=>k===key||k===other)

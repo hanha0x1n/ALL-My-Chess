@@ -1,170 +1,123 @@
-# 中国象棋网页样例
+# 中国象棋 · 开发与运行
 
-v0.7.3 提供九纵十横棋盘、32 枚木纹棋子和棋盘内的“绝杀”动效。红方先行。当前允许自由走子，吃将或帅模拟绝杀，尚未接入正式规则。
+[返回项目首页](../README.md) · [源码阅读指南](阅读指南.md) · [联机与管理说明](好友联机.md) · [素材清单](MEDIA.md)
 
-## v0.8 棋盘坐标单元测试
+网页和 Android 共用 Vue 3、TypeScript 前端。Vite 负责网页开发与构建，Capacitor 将网页装入 Android 应用。账号、排位和联机裁判运行在单独的 Node.js 服务中，APK 可独立运行单机玩法。
 
-在 web-demo 目录的 PowerShell 中运行 `npm.cmd test`。本机用 Node.js v26.15.0 验证，无需启动网页、连接手机或额外安装测试框架。应用界面仍显示 v0.7.3。
+## 1. 准备环境
 
-- `src/game.ts` 的 `position(row, column)` 把合法的行、列换成编号。左上角为 (0, 0)，从左到右、从上到下编号。
-- `tests/position.test.ts` 用 `node:test` 分组，每条 `strictEqual(实际值, 预期值)` 都检查一次结果。红炮所在的 (7, 1) 前面有 7 行，每行 9 个点，同一行再向右走 1 个点，所以预期编号为 64。
-- 前三组分别检查第一行、换行和红炮坐标。第四组按顺序数完 90 个点。四组全部通过时应看到 `pass 4` 和 `fail 0`。这里只检查有效坐标的编号，不验证棋子摆放、走法或输入越界。
-
-### 怎样读失败报告
-
-如果第一行通过，第二行首点却得到 10，先检查每行跨过的点数。错误报告中的 `actual` 是函数算出的结果，`expected` 是预期值。报告里的测试文件行号指向发现差异的断言，计算逻辑在 `src/game.ts` 中。修复后重跑全部测试。
-
-
-## v0.7.3 交互验收
-
-1. 选红車、换选红馬、再点红馬取消。选子有轻响和抬升，放回有落子声。点击空位或对方棋子不会凭空发声。
-2. 选红兵再点空位，落子时听到木质敲击。白圈和白光分别标出起点和落点。选黑子检查抬升和绿色角标。悔棋应恢复初始局面。
-3. 选中棋子后点击“预览绝杀”，等待约 1.65 秒或点棋盘跳过，确认原局面和选中状态保留。
-4. 红炮吃黑将。棋盘中央显示金色“绝杀”，随后显示红方获胜。返回棋盘后无法走棋或悔棋，重播不会解锁。
-5. 再来一局，先走红兵，再用黑砲吃红帅。动效相同，结算为黑方获胜。
-6. 手机安装测试包后断网重启，核对字形、音效和结果。记录设备、系统版本和实测情况。
-
-### 在哪里修改
-
-- src/game.ts 管理棋局。交叉点从左上角 0 到右下角 89 编号。
-- src/components/ChessBoard.vue 绘制棋盘、棋子和选中状态。tools/render_pieces.py 使用 Pillow、NumPy 和 Noto Serif SC 生成 public/pieces.png 和 public/pieces-small.png，构建时直接使用成品。
-- src/pieceSound.ts 通过 Web Audio 合成拿起和放下两种声音。
-- src/App.vue 负责交互和结算，src/components/Finale.vue 在棋盘中央播放通用动效。旧短片保留在 tools/films 下，安装包不包含视频。
-
-### v0.7.3 复测重点
-
-对照红馬检查红炮、黑砲和双方的車。各字按红馬可见笔画的宽高统一，保留木盘直径和点击范围。选中时底部绿光减淡，抬升、四角和上一步白光保持原样。
-
-### 拿放音效（未通过验收）
-
-v0.7.2 试用反馈有两项问题，合成音质不理想，拿起和放下的声音有明显延迟。v0.7.3 暂留原音效，两项均未解决。
-
-- 待开发者提供拿起、放下两份素材后，接入本地资源，检查音频起始静音和加载时机。
-- 单独检查落子播放代码里预设的 190 毫秒等待与落盘动画是否同步。实际出声延迟尚未测量。
-- 在网页与安卓真机分别复测首次拿起、连续换选、取消和落子。确认音色和同步感后再关闭问题。
-
-### 后续调整
-
-继续打磨选中标记。普通绝杀沿用棋盘内的两字动效，待能识别固定杀法后再为对应杀法设计专属特效或短片。
-
-下方 v0.5 与 v0.6 的回合按钮属于历史版本。当前用上面的点选流程验收，打包命令不变。
-
-## 在 PowerShell 中运行
-
-进入 web-demo 目录，在首次使用或依赖变化时执行 npm.cmd ci。此命令按锁文件重新安装依赖，会替换该目录已有的 node_modules。
-
-- npm.cmd run dev 启动开发服务。打开终端显示的 Local 地址，保持终端运行，按 Ctrl+C 停止。
-- npm.cmd run build 执行类型检查，将构建结果写入 dist。
-- npm.cmd run preview 在本地预览构建结果。
-
-## 文件分工
-
-index.html 提供挂载点，src/main.ts 挂载 App.vue。src/App.vue 负责状态、交互与组件样式，src/style.css 提供全局样式。
-
-Git 保存源码、配置、package.json 和 package-lock.json。node_modules 可通过安装恢复，dist 可通过构建恢复。
-
-## v0.5 从 Git 重建网页
-
-如果换一台电脑，先安装 Node.js（含 npm）和 Git，再取回仓库。本次验证使用 Node.js v26.15.0、npm 11.21.3 和 Windows PowerShell 命令。网页仍展示 v0.4 的回合样例，v0.5 验收的是构建过程。
-
-### 哪些文件需要保存
-
-| 文件 | 作用 | 来源 |
-| --- | --- | --- |
-| `index.html`、`src/`、`public/` | 网页入口、源代码和静态资源 | Git |
-| `vite.config.ts`、`tsconfig*.json` | Vue 插件和 TypeScript 配置 | Git |
-| `package.json` | 定义命令和所需依赖的版本范围 | Git |
-| `package-lock.json` | 记录安装解析出的具体版本及依赖关系 | Git |
-| `node_modules/` | Vue、Vite 等实际安装的文件 | `npm.cmd ci` |
-| `dist/` | 可以部署的网页和静态资源 | `npm.cmd run build` |
-
-日常改界面时编辑 `src/App.vue`。直接改 `dist` 会在重新构建时丢失。主动添加新依赖时用 `npm.cmd install 包名`，核对并提交清单和锁文件的变更。按现有锁文件恢复环境时用 `npm.cmd ci`。
-
-### 在独立目录复核
-
-在仓库根目录 `02-code` 的 PowerShell 中运行以下命令。它只导出当前提交里的 web-demo，未提交的修改不会进入副本。每次使用新的临时目录，避免影响正在开发的项目。
+以下命令使用 Windows PowerShell，在本机用 Node.js v26.15.0 验证。项目用到 Node.js 内置的 SQLite 和 TypeScript 支持。换电脑时，把示例路径改为实际的 `web-demo` 目录。
 
 ```powershell
-$dir = Join-Path $env:TEMP ("chess-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
-git archive --format=tar -o "$dir/source.tar" HEAD web-demo
-if ($LASTEXITCODE) { throw "Git 导出失败" }
-tar.exe -xf "$dir/source.tar" -C $dir
-if ($LASTEXITCODE) { throw "解包失败" }
-Push-Location -LiteralPath "$dir/web-demo" -ErrorAction Stop
-try {
-    Get-Location
-    if ((Test-Path node_modules) -or (Test-Path dist)) { throw "副本不干净" }
-    npm.cmd ci --no-audit --no-fund
-    if ($LASTEXITCODE) { throw "安装依赖失败" }
-    npm.cmd run build
-    if ($LASTEXITCODE) { throw "构建失败" }
-    Select-String -Path index.html,dist/index.html -Pattern '<script|stylesheet'
-} finally {
-    Pop-Location
-}
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+node --version
+npm.cmd ci
 ```
 
-缺少缓存时，安装需要联网。已缓存全部依赖时，可在 `ci` 后加 `--offline` 验证离线安装。临时副本保留在上面打印的位置，测试结束后可以移除该副本。
+首次安装或锁文件变化时运行 `npm.cmd ci`。它会按 `package-lock.json` 重新安装依赖，替换现有的 `node_modules`。
 
-### 怎么判断成功
+**从 Git 取回源码后，还要准备引擎文件。** [引擎准备脚本](tools/engine.mjs)从仓库外的 `../../03-素材/引擎/` 读取下列文件。目录按本机布局排列，`02-code` 与 `03-素材` 同级。
 
-1. 安装和构建都正常结束。项目的 build 脚本先运行 `vue-tsc -b` 做类型检查，通过后再运行 `vite build`。
-2. 源码入口指向 `/src/main.ts`，构建入口指向 `/assets/` 下的 JS 和 CSS。文件名里的哈希可能随内容变化。
-3. 如需验证交互，在同一终端中运行以下两行，打开显示的 Local 地址。点击一次后应显示黑将、红方 1 步、黑方 0 步。按 Ctrl+C 停止预览。
-
-```powershell
-Set-Location -LiteralPath "$dir/web-demo"
-npm.cmd run preview
+```text
+ALL-my-chess/
+├─ 02-code/
+│  └─ web-demo/
+└─ 03-素材/
+   └─ 引擎/
+      ├─ Pikafish-2026-09-06/
+      │  ├─ pikafish.nnue
+      │  ├─ Copying.txt
+      │  ├─ NNUE-License.md
+      │  ├─ AUTHORS
+      │  └─ Pikafish.2026-09-06.7z    （Android 另需）
+      └─ pikafish-wasm-v0.1.0/
+         ├─ pikafish.js
+         └─ pikafish.wasm
 ```
 
-预览服务读取上次生成的 `dist`。修改源码后想立即看效果，用 `npm.cmd run dev`。想更新预览内容，重新运行构建。
+`dev` 和 `build` 会自动准备网页引擎。若出现找不到文件或校验失败，先对照上面的目录、文件名和版本。Android 构建还会用 `tar` 从压缩包提取 ARM64 引擎。
 
-## 构建、预览与部署
+## 2. 选择启动方式
 
-| 目的 | 怎么做 | 如何确认 |
+| 用途 | 命令 | 账号数据 |
 | --- | --- | --- |
-| 在电脑上开发 | 用 npm.cmd run dev 启动开发服务 | 保存 App.vue 后，打开的开发页面随之更新 |
-| 生成可交付文件 | 用 npm.cmd run build 生成 dist | dist/index.html 引用构建后的 JS 和 CSS |
-| 本地验收 | 用 npm.cmd run preview 查看 dist | 能模拟行棋并重置。改源码后要重新构建才会更新预览 |
-| 发布静态网页（后续） | 将 dist 目录里的内容部署到静态托管服务 | 关闭本机服务，其他设备仍能通过托管地址访问新版本 |
-| Android 真机调试（v0.6 目标） | 用 Capacitor 同步 dist 到 Android 工程，再构建并安装调试包 | 断开电脑，手机仍能独立启动并操作回合样例 |
+| 修改代码，保存后查看效果 | `npm.cmd run dev` | `.platform/dev.sqlite` |
+| 检查构建产物 | 先运行 `npm.cmd run build`，再运行 `npm.cmd run preview` | 仅在内存中，关闭预览后清空 |
+| 持久保存测试账号，联调管理台 | 按下方步骤运行 `npm.cmd run rooms` | 默认使用 `.platform/chess.sqlite` |
 
-Git 保存已提交的源码和配置。dist 只代表最近构建的内容，不能代替版本历史。提交、合并或打标签本身都不会把本项目发布到网上。当前未配置自动部署。
+开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-网页和 Android 应用共用前端源码。单机样例可直接读取安装包内的网页资源，不依赖电脑上的 localhost。以后的在线对局还需要单独运行的后端服务。
+### 启动 v11.13 独立试玩服务
 
-参考 [Capacitor 开发流程](https://capacitorjs.com/docs/basics/workflow)。
-
-## v0.6 将网页装进 Android 调试包
-
-本阶段的示例叫“象棋演示”，应用 ID 是 `com.allmychess.demo`。它用于测试回合切换，暂未实现完整对局。最低 API 为 26，编译和目标 API 为 37。
-
-### 文件分工
-
-- `src/App.vue` 管理回合和按钮，网页与 Android 共用。
-- `capacitor.config.ts` 指定应用名称、ID 和网页目录 `dist`。未配置远程服务器，应用从安装包读取网页。
-- `android/` 保存 Capacitor 生成的原生工程。它已存在，后续无需再次执行 `cap add android`。应用名和 ID 如有变更，也要同步修改原生工程。
-- `android/variables.gradle` 管理 SDK 版本，`android/app/build.gradle` 定义包名、安装版本和构建类型。
-- `android/app/src/main/assets/public/` 是网页副本，由同步操作生成。直接修改这里会在下一次同步时丢失。
-
-### 在 PowerShell 中重建
-
-进入 web-demo。如果刚从 Git 取回项目，先运行 `npm.cmd ci`。本机安装路径如下，换电脑时按实际位置修改。环境变量只在当前 PowerShell 及其子进程内生效。
+如果 [试玩页](http://127.0.0.1:5223/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
 ```powershell
-Set-Location E:\ALL-my-chess\02-code\web-demo
+npm.cmd run build -- --outDir dist-v1113
+if ($LASTEXITCODE) { throw '网页构建失败' }
+$env:CHESS_WEB_DIR = 'dist-v1113'
+$env:CHESS_ROOM_PORT = '5223'
+npm.cmd run rooms
+```
+
+服务默认只监听本机。未设置上面两个变量时，`rooms` 读取 `dist`，端口为 `5180`。重启服务会清空房间和排队，已写入 SQLite 的账号和战绩保留。不同端口的浏览器本地存档彼此独立。
+
+### 手机与电脑联机
+
+手机上的 `127.0.0.1` 指手机自己。电脑网页自动连接当前网站，测试 APK 需在登录页展开「联机设置」，填写手机能访问的同一游戏服务的 **HTTPS 网址**。保存一次即可。没有网址时可先用游客模式离线玩。
+
+手机浏览器同网试玩、跨网测试及服务版本检查见[好友联机](好友联机.md)。本版房间协议为 `11130`，两端和服务端请使用相同版本。
+
+## 3. 在本机管理账号
+
+双击 [启动本机管理台.cmd](启动本机管理台.cmd)，或在另一个 PowerShell 窗口进入 `web-demo` 后运行 `npm.cmd run admin`。打开 [本机管理台](http://127.0.0.1:5224/)，输入启动窗口显示的临时口令。关闭管理服务后口令失效。管理端口仅供本机使用，请勿对外转发。
+
+- 按账号、昵称或完整 ID 搜索，查看排位战绩、段位和有效会话。修改前核对账号，填写原因后确认，可在操作日志中复查。
+- 可改昵称、纠正段位、重置密码、强制下线、封禁或解封。重置密码、强制下线和封禁都会注销该账号的登录会话。
+- 如果查不到刚注册的账号，先看上表。管理台默认读取独立服务的数据库。要查看开发库，在启动管理台的终端先设置 `$env:CHESS_DB = '.platform/dev.sqlite'`。使用自定义数据库时，独立服务和管理台应指向同一文件。
+
+## 4. 运行测试
+
+```powershell
+npm.cmd test
+```
+
+该命令运行 `tests/*.test.ts`，无需启动网页或连接手机。只检查某一部分时，可单独执行下列命令。
+
+```powershell
+node --test tests/position.test.ts
+node --test tests/update13.test.ts tests/reveal.test.ts
+node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
+```
+
+第一个例子检查坐标。左上角编号为 0，右下角为 89。红炮位于第 7 行、第 1 列（从 0 开始），编号为 `7 × 9 + 1 = 64`。后两组覆盖创造规则、揭棋、战术、账号和排位。失败时先看断言中的 `actual` 和 `expected`，再用对应文件单独复测。
+
+浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v1113` 后，可运行 `node tests/platformFlow.cjs dist-v1113 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
+
+## 5. 构建 Android 调试包
+
+本机使用 Android Studio 自带的 JDK、Android SDK 37 和项目内的 Gradle Wrapper。最低 API 为 26，原生引擎使用 ARM64。建议新开一个 PowerShell 窗口，避免前面设置的版本目录影响同步。
+
+```powershell
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
 $env:ANDROID_HOME = 'E:\Android\Sdk'
 $env:JAVA_HOME = 'E:\Android\Studio\jbr'
+$env:CHESS_WEB_DIR = 'dist'
 npm.cmd run android:sync
 if ($LASTEXITCODE) { throw '网页构建或同步失败' }
 .\android\gradlew.bat -p android :app:assembleDebug
 ```
 
-`android:sync` 先运行网页构建，再执行 `cap sync android`，把成品复制到原生工程并更新插件。修改 Vue 代码后也要执行这一步。若想使用 Android Studio，可运行 `npm.cmd run android:open` 打开已有工程。
+`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v11.13 的应用 ID 为 `com.allmychess.demo`，版本编号为 `44`。
 
-构建成功后，调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。调试签名用于本地验证。签名密钥、SDK 路径、Gradle 缓存和 APK 不提交 Git。
+安装后先断网，以游客身份完成一局并查看「本局回放」。再联网，用测试账号验证登录、跨端匹配和历史对局。记录手机型号、系统版本和实际结果。
 
-### 在手机上验收
+## 6. 从哪里开始读代码
 
-用文件传输工具把自己生成的 APK 传到手机并安装。关闭电脑上的开发服务，手机断网后重新启动应用。初始应显示红帅，点击“模拟行棋”后应显示黑将、红方 1 步、黑方 0 步。点击“重新开始”后恢复红帅和 0 步。记录手机系统版本和实测结果。
+| 想了解的内容 | 入口 |
+| --- | --- |
+| 应用启动、登录、选局 | [main.ts](src/main.ts) → [App.vue](src/App.vue) → [AccountEntry.vue](src/components/AccountEntry.vue) / [HomeScreen.vue](src/components/HomeScreen.vue) |
+| 棋盘显示、走法与终局 | [ChessBoard.vue](src/components/ChessBoard.vue)、[game.ts](src/game.ts)、[棋规与验收](棋规与验收.md) |
+| 揭棋、创造规则与技能 | [variant.ts](src/variant.ts)、[variantMoves.ts](src/variantMoves.ts)、[variantSkills.ts](src/variantSkills.ts) |
+| 走棋提示与战术语音 | [tacticalBoard.ts](src/tacticalBoard.ts)、[tactics.ts](src/tactics.ts)、[战术与播报](战术与播报.md) |
+| 普通人机与变体 AI | [engine.ts](src/engine.ts)、[variantAI.ts](src/variantAI.ts)、[人机与摆棋](人机与摆棋.md) |
+| 房间、账号与管理 | [match.ts](server/match.ts)、[platform.ts](server/platform.ts)、[adminData.ts](server/adminData.ts) |

@@ -27,6 +27,7 @@ async function run() {
         return route.continue()
       })
       await page.addInitScript(() => { window.AudioContext = undefined })
+      await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
       const click = name => page.getByRole('button',{name,exact:true}).click()
       await click('本机双人');await click('开始对局')

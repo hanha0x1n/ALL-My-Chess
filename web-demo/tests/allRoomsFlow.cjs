@@ -35,7 +35,7 @@ async function run(){
       })
       await b.route('https://room.test/**',async route=>{
         const req=route.request()
-        const local=url+new URL(req.url()).pathname
+        const local=new URL(new URL(req.url()).pathname,url).href
         try {
           const response=await route.fetch({url:local,headers:{...req.headers(),origin:'https://localhost'}})
           assert.equal(response.headers()['access-control-allow-origin'],'https://localhost')
@@ -60,6 +60,7 @@ async function run(){
           return play.call(this)
         }
       })
+      await p.addInitScript(()=>sessionStorage.setItem('guest','yes'))
       await p.goto(apk && p===b?'https://localhost/':url)
       await click(p,'联机对战')
       if(apk&&p===b){
