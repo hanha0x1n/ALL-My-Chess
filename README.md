@@ -39,4 +39,4 @@
 
 网页、Android 和联机裁判共用 TypeScript 棋规。普通人机接入皮卡鱼，揭棋和创造模式使用独立的变体 AI。详情见[人机与摆棋](web-demo/人机与摆棋.md)、[棋规与验收](web-demo/棋规与验收.md)和[战术与播报](web-demo/战术与播报.md)。
 
-v11.15 在 `feature/variant-ai-1114` 分支。特殊模式五档分别侧重眼前收益、交换安全、对方反击、三手攻防和五手搜索。详见[选招与复测](web-demo/阅读指南.md#variant-ai-plan)。`main` 保留 v11.13。Android 真机体验与异地联机仍待验收。引擎资源需另行准备，见[开发指南](web-demo/README.md)。
+v11.15 包含特殊模式 AI 分档和创造规则修正。特殊模式五档分别侧重眼前收益、交换安全、对方反击、三手攻防和五手搜索。详见[选招与复测](web-demo/阅读指南.md#variant-ai-plan)。Android 真机体验与异地联机仍待验收。引擎资源需另行准备，见[开发指南](web-demo/README.md)。
