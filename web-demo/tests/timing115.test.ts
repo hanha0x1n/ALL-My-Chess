@@ -63,7 +63,7 @@ test('炸掉遮挡导致走子方送将，提前预警且可先移帅',()=>{
   assert.match(blastWarning(g),/红方会被将/)
   assert.equal(previewAction(g,walk(54,45)),undefined)
   assert.ok(previewAction(g,walk(85,84)))
-  g.pieces.find(p=>p.at===40)!.at=76
+  g.pieces=g.pieces.map(p=>p.at===40?{...p,at:76}:p)
   assert.match(blastWarning(g),/红方将帅会被炸掉/)
 })
 
