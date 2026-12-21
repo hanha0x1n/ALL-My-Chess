@@ -12,8 +12,13 @@ import {replay} from '../record'
 import {fromFen} from '../positionCode'
 import {variantReplay} from '../variant'
 import {roomMode} from '../roomProtocol'
+import GameReview from './GameReview.vue'
+import {reviewable} from '../review'
+import type {Settings} from '../localMatch'
 import ChessBoard from './ChessBoard.vue'
 
+defineProps<{prefs:Settings}>()
+const analysing=ref(false)
 const emit=defineEmits<{login:[];back:[];enter:[];prefs:[raw:string|null]}>()
 const tabs=['对战','棋友','排行','历史对局','账号']
 const tab=ref(account?0:4),nickname=ref(account?.profile.name??'')
@@ -124,6 +129,7 @@ async function poll(){
   }catch{if(run===generation)online.value=false}finally{polling=false}
 }
 function close(e?:Event){
+  if(analysing.value||e?.defaultPrevented)return
   if(e instanceof KeyboardEvent&&e.key!=='Escape')return
   e?.preventDefault()
   if(busy.value)return
@@ -147,7 +153,9 @@ onUnmounted(()=>{
 })
 </script>
 <template>
-<section class="club">
+<GameReview v-if="analysing&&selected" :frames="frames" :initial="step" :prefs="prefs"
+  :flipped="selected.side==='black'" :result="result(selected)" @close="analysing=false"/>
+<section v-show="!analysing" class="club">
   <div class="heading line">
     <h2><i class="stamp">弈</i> 棋友大厅</h2>
     <button :disabled="busy" @click="close()">{{selected?'返回历史对局':state?.queued?'退出排队':'返回首页'}}</button>
@@ -171,6 +179,7 @@ onUnmounted(()=>{
     <div>
       <h3>{{info(selected)}}</h3><p>{{result(selected)}}</p>
       <div class="line"><button :disabled="!step" @click="step--">上一步</button><b>{{step}} / {{frames.length-1}}</b><button :disabled="step===frames.length-1" @click="step++">下一步</button></div>
+      <button v-if="reviewable(selected)" class="analyse" @click="analysing=true">复盘</button>
       <label>批注<textarea v-model="note" rows="4" maxlength="2000" placeholder="记录这局棋的想法"></textarea></label>
       <div class="line"><button @click="modify('star.'+selected.id,!value('star.'+selected.id))">{{value('star.'+selected.id)?'取消收藏':'收藏'}}</button><button class="primary" @click="modify('note.'+selected.id,note)">保存批注</button></div>
     </div>
@@ -237,6 +246,7 @@ p{font-size:14px;line-height:1.7;color:#415d55;margin:10px 0}
 h3{font:700 21px var(--brush);margin:12px 0}
 input,textarea{width:100%;min-width:0;background:#fffefa;display:block;margin:5px 0;box-sizing:border-box}
 label{display:block;margin:12px 0;font-size:15px}.full{width:100%;margin-top:12px}
+.analyse{width:100%;margin-top:10px;background:var(--ink);color:#fffaf0}
 .record{border:0;border-radius:0;border-bottom:1px solid #ded5be;text-align:left;padding:12px 0;width:100%;background:transparent}
 .record small,.block span small{display:block;margin-top:4px}.record b{font-size:14px}
 .boardwrap{width:min(100%,390px);margin:auto}.review{display:grid;gap:14px}

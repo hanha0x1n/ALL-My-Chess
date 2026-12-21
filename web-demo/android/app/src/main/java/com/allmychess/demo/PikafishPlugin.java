@@ -91,13 +91,21 @@ public final class PikafishPlugin extends Plugin {
                 if(active!=id) throw new IOException("搜索已取消");
                 in.println("position fen "+fen);
                 in.println("go depth "+depth+" movetime 2000");
-                String move=until("bestmove ").split(" ")[1];
+                // 返回最后一条完整主变化，和网页使用相同的分数、深度及走法校验。
+                String info="", line;
+                while ((line=out.readLine())!=null && !line.startsWith("bestmove ")) {
+                    if (line.startsWith("info depth ") && line.contains(" score ") &&
+                        line.contains(" pv ") && !line.contains("bound ")) info=line;
+                }
+                if(line==null) throw new IOException("引擎已停止");
+                String move=line.split(" ")[1];
                 synchronized(this) {
                     if(active!=id) throw new IOException("搜索已取消");
                     active=-1;
                 }
                 JSObject result=new JSObject();
                 result.put("move",move);
+                result.put("info",info);
                 call.resolve(result);
             } catch(Exception ex) {
                 synchronized(this) { if (active==id) stop(); }

@@ -3,6 +3,7 @@
 import { drawWarning } from '../rules/adjudication'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { fromFen } from '../positionCode'
+import GameReview from './GameReview.vue'
 import ChessBoard from './ChessBoard.vue'
 import { labels, endings, type Game } from '../game'
 import { clocks, formatTime, mustReturn, presets, type Settings } from '../localMatch'
@@ -30,6 +31,7 @@ const panel=ref<'chat'|'resign'|'leave'|'menu'>()
 const toast=ref('')
 const selected=ref<number|null>(null)
 const trial=ref<Session>()
+const analysing=ref(false)
 const cursor=ref<number>()
 const frames=shallowRef<Game[]>([])
 const frame=computed(()=>cursor.value===undefined?frames.value.at(-1)!:frames.value[cursor.value]!)
@@ -121,7 +123,7 @@ async function submit(action:Action){
 // 仅棋谱变化时重建本机回放。在线状态与聊天更新不会打断选子，也不会重复播报。
 watch(()=>props.room,(r,old)=>{
   const reset=r.round!==old?.round
-  if (reset) { leaveReplay();panel.value=undefined }
+  if (reset) { analysing.value=false;leaveReplay();panel.value=undefined }
   if (reset || old.rev!==r.rev) {
     const opening=r.fen?[fromFen(r.fen)]:replay(r.opening)
     openingPrior=opening.at(-2)
@@ -143,6 +145,7 @@ watch([allowed,started],()=>{
     exitTrial(started.value?'己方时间不足，已退出沙盘':ended.value?'实战结束，已退出沙盘':'对局暂停，已退出沙盘')
 })
 function back(e:Event){
+  if(analysing.value||e.defaultPrevented)return
   e.preventDefault()
   if (panel.value) panel.value=undefined
   else if (trial.value) exitTrial()
@@ -170,7 +173,8 @@ onUnmounted(()=>{
 </script>
 
 <template>
-  <div class="duel">
+  <GameReview v-if="analysing&&ended" :frames="frames" :prefs="prefs" :flipped="room.side==='black'" :result="result" @close="analysing=false"/>
+  <div v-show="!analysing" class="duel">
     <div class="surface" :class="{sim:trial}">
       <ChessBoard :view="trial ? 'trial' : cursor!==undefined ? 'review' : 'live'"
         :game="game" :selected="point" :targets="targets" :flipped="room.side==='black'"
@@ -239,6 +243,7 @@ onUnmounted(()=>{
       </div>
       <div v-else-if="ended" class="actionsRow">
         <button :disabled="!room.steps.length" @click="review(0)">本局回放</button>
+        <button v-if="!room.fen&&!room.setup" @click="clearCall();analysing=true">复盘</button>
         <button v-if="!room.managed" :disabled="locked" class="primary" @click="act({type:'rematch'})">{{room.ready.includes(room.side)?'取消再战':'换边再战'}}</button>
         <button @click="panel='leave'">{{room.host?'解散房间':'离开房间'}}</button>
       </div>

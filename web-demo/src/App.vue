@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { cancelPendingPlaces, playPiece } from './pieceSound'
+import GameReview from './components/GameReview.vue'
 import VariantMatch from './components/VariantMatch.vue'
 import type {Deal} from './veil'
 import {variantReplay,type Launch,type Play} from './variant'
@@ -100,6 +101,15 @@ const active = ref(false)
 const now = ref(Date.now())
 const clock = ref(newClock(0,false,now.value))
 const real = computed(()=>current(live.value))
+const analysing=ref(false)
+const canAnalyse=computed(()=>computer.value&&!clock.value.fen&&canReview.value)
+function openAnalysis(){
+  if(!canAnalyse.value)return
+  returnToBoard()
+  silence()
+  cancel()
+  analysing.value=true
+}
 const computer=computed(()=>clock.value.difficulty!==undefined)
 const botTurn=computed(()=>computer.value && !real.value.end && real.value.turn!==mine.value)
 const canTakeBack=computed(()=>canUndo(session.value) && (trial.value || !computer.value ||
@@ -194,6 +204,7 @@ function changeOption(key:keyof Settings) {
   }
 }
 function clearBoardUI() {
+  analysing.value=false
   silence()
   show()
   cancel()
@@ -308,7 +319,7 @@ function beforeAction() {
   return active.value && !panel.value && (inReplay.value || tick())
 }
 function back() {
-  if (hub.value || friends.value || variant.value) return false
+  if (analysing.value || hub.value || friends.value || variant.value) return false
   if (panel.value === 'pause') { unpause(); return }
   if (panel.value) { show(); return }
   if (!active.value) return false
@@ -585,10 +596,10 @@ function returnToBoard() {
   <AccountEntry v-if="entry" :from-hub="hub" @guest="enterGuest"/>
   <VariantMatch v-else-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
-  <PlatformHub v-else-if="hub" @login="entry=true" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
+  <PlatformHub :prefs="prefs" v-else-if="hub" @login="entry=true" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
   <HomeScreen @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
-  <main v-else :class="{ simulation: trial }">
+  <main v-else v-show="!analysing" :class="{ simulation: trial }">
     <header>
       <div class="heading">
         <button v-if="!trial && !reviewing" class="menu-link" aria-label="对局菜单" :disabled="playing" @click="show('menu')">
@@ -616,6 +627,7 @@ function returnToBoard() {
       <span>{{ trial ? '模拟' : '已行' }} <b>{{ steps }}</b> 步</span>
       <button v-if="trial" @click="toggleTrial">{{ inReplay ? '返回回放' : '返回实战' }}</button>
       <button v-else :disabled="!canReview" @click="review">本局回放</button>
+      <button v-if="canAnalyse" class="primary" @click="openAnalysis">复盘</button>
     </div>
     <div class="playfield">
       <div class="stage">
@@ -653,13 +665,15 @@ function returnToBoard() {
       :suggesting="thinking || !!advice" :flipped="flipped"
       @trial="toggleTrial" @undo="handleUndo" @suggest="requestAdvice" @flip="flip" @reset="requestReset" />
   </main>
+  <GameReview v-if="analysing" :frames="live.history" :prefs="prefs" :flipped="flipped" :result="state" @close="analysing=false"/>
   <dialog ref="overlay" aria-label="对局结果" @cancel.prevent="returnToBoard">
     <section v-if="game.end" :class="game.winner">
       <span class="stamp">{{ game.winner ? '胜' : '和' }}</span>
       <h2>{{ state }}</h2>
       <p>{{ endings[game.end] }} · 共 {{ steps }} 步</p>
-      <div class="results">
+      <div class="results" :class="{withReview:canAnalyse}">
         <button @click="returnToBoard">返回棋盘</button>
+        <button v-if="canAnalyse" @click="openAnalysis">复盘</button>
         <button class="primary" @click="requestReset()">再来一局</button>
       </div>
       <button class="result-home" @click="home">返回首页</button>

@@ -47,15 +47,15 @@ ALL-my-chess/
 
 开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v11.15 独立试玩服务
+### 启动 v12.1 独立试玩服务
 
-如果 [试玩页](http://127.0.0.1:5226/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
+如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
 ```powershell
-npm.cmd run build -- --outDir dist-v1115
+npm.cmd run build -- --outDir dist-v121
 if ($LASTEXITCODE) { throw '网页构建失败' }
-$env:CHESS_WEB_DIR = 'dist-v1115'
-$env:CHESS_ROOM_PORT = '5226'
+$env:CHESS_WEB_DIR = 'dist-v121'
+$env:CHESS_ROOM_PORT = '5227'
 npm.cmd run rooms
 ```
 
@@ -91,7 +91,13 @@ node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
 
 第一个例子检查坐标。左上角编号为 0，右下角为 89。红炮位于第 7 行、第 1 列（从 0 开始），编号为 `7 × 9 + 1 = 64`。后两组覆盖创造规则、揭棋、战术、账号和排位。失败时先看断言中的 `actual` 和 `expected`，再用对应文件单独复测。
 
-浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v1115` 后，可运行 `node tests/platformFlow.cjs dist-v1115 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
+浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v121` 后，可运行 `node tests/platformFlow.cjs dist-v121 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
+
+### 普通对局复盘
+
+用 `node tests/reviewFlow.cjs dist-v121 "$env:TEMP\chess-review"` 检查人机终局、历史定位、重炮杀、复盘沙盘与返回。浏览器需要本机皮卡鱼资源和跨源隔离，Android 使用原生引擎。网页首次使用需能加载引擎资源。
+
+复盘按局面逐手分析，优先计算当前手。目标深度 14，每个局面最多搜索约 2 秒。评分从红方视角绘图，数字是引擎估值。实战与首选不同且行棋方损失至少 80 分时标为关键手，达到 200 分标为明显失分。另标记错过杀机或落入杀势。只展示经本局规则校验的推荐走法与最多两手后续。分析结果保留到退出复盘，重新进入会重新计算。
 
 ## 5. 构建 Android 调试包
 
@@ -107,7 +113,7 @@ if ($LASTEXITCODE) { throw '网页构建或同步失败' }
 .\android\gradlew.bat -p android :app:assembleDebug
 ```
 
-`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v11.15 的应用 ID 为 `com.allmychess.demo`，版本编号为 `46`。
+`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v12.1 的应用 ID 为 `com.allmychess.demo`，版本编号为 `47`。
 
 安装后先断网，以游客身份完成一局并查看「本局回放」。再联网，用测试账号验证登录、跨端匹配和历史对局。记录手机型号、系统版本和实际结果。
 

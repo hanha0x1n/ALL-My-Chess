@@ -1,12 +1,13 @@
-// 正式人机与支招共用一个搜索入口。网页复用已加载的 Worker，Android 复用原生进程。
+// 普通模式复盘、正式人机与支招共用一个搜索入口。网页复用已加载的 Worker，Android 复用原生进程。
 // 每个请求都有独立取消信号。引擎只推荐，是否允许落子由项目棋规决定。
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { legalMoves, type Game } from './game'
 import { toFen, fromUci } from './positionCode'
+import {parseAnalysis} from './review'
 import type { Step } from './rules/movement'
 
 const native=registerPlugin<{
-  search(input:{fen:string;depth:number;request:number}):Promise<{move:string}>
+  search(input:{fen:string;depth:number;request:number}):Promise<{move:string;info?:string}>
   cancel(input:{request:number}):Promise<void>
 }>('Pikafish')
 const depths=[2,5,9,14,20]
@@ -27,7 +28,8 @@ export function releaseEngine(){
 }
 
 function search(fen:string,depth:number,signal:AbortSignal){
-  return new Promise<string>((resolve,reject)=>{
+  return new Promise<{move:string;info:string}>((resolve,reject)=>{
+    let info=''
     const id=++request
     const android=Capacitor.isNativePlatform()
     let done=false
@@ -42,12 +44,12 @@ function search(fen:string,depth:number,signal:AbortSignal){
         if(android) void native.cancel({request:id}).catch(()=>{})
         else releaseEngine()
         reject(error)
-      } else resolve(text!)
+      } else resolve({move:text!,info})
     }
     signal.addEventListener('abort',cancel,{once:true})
     if(signal.aborted) return cancel()
     if(android){
-      native.search({fen,depth,request:id}).then(r=>finish(r.move),e=>finish(undefined,e))
+      native.search({fen,depth,request:id}).then(r=>{info=r.info??'';finish(r.move)}, e=>finish(undefined,e))
       return
     }
     try {
@@ -66,11 +68,21 @@ function search(fen:string,depth:number,signal:AbortSignal){
         const line=String(data.line??'').trim()
         if(line==='uciok'){send('ucinewgame');send('isready')}
         if(line==='readyok'){ready=true;run()}
+        if(line.startsWith('info depth ')&&line.includes(' score ')&&line.includes(' pv ')&&!/bound /.test(line)) info=line
         if(line.startsWith('bestmove ')) finish(line.split(/\s+/)[1])
       }
       if(ready) run()
     }catch(e){finish(undefined,e as Error)}
   })
+}
+
+// 复盘只使用真实的皮卡鱼评分。无法取得时交给页面重试，不使用支招的轻量保底。
+export async function analysePosition(game:Game,signal:AbortSignal){
+  const {move,info}=await search(toFen(game),14,signal)
+  if(signal.aborted) throw aborted()
+  const result=parseAnalysis(game,move,info)
+  offline()
+  return result
 }
 
 function light(game:Game,signal:AbortSignal){
@@ -97,7 +109,7 @@ export async function think(game:Game,level:number,signal:AbortSignal){
   try{
     const result=await search(toFen(game),depths[level]!,signal)
     if(signal.aborted) throw aborted()
-    const step=valid(fromUci(result))
+    const step=valid(fromUci(result.move))
     if(step){offline();return {step,source:'皮卡鱼'}}
   }catch(e){
     if(signal.aborted) throw aborted()

@@ -132,6 +132,10 @@ dialog section {padding:36px 12px}
 h2 {font:bold 38px/1.4 var(--brush); margin:16px 0 4px}
 .results {justify-content:center; gap:12px; margin-top:24px}
 .results button {padding:12px 19px}
+.results.withReview {gap:6px}
+.results.withReview button {padding:12px 3px;flex:1;max-width:125px;white-space:nowrap}
+.results.withReview button:nth-child(2){flex:.75}
+.status:has(button.primary) {flex-wrap:wrap;gap:5px}
 section.red {color:#951f15;background:linear-gradient(#fff7e6,#f7e3cf)}
 section.black {color:#f5dc9c;background:linear-gradient(#243f55,#0a1a29)}
 section.black .stamp {background:#122538;color:#f5dc9c}
@@ -159,11 +163,11 @@ section.red .primary {background:#98261c}
 .simulation { --trial:#293c76; --trial-rim:#91b9ed }
 .simulation h1 {color:var(--trial)}
 .simulation .stamp,.simulation .status button {background:var(--trial);color:#fff9eb}
-:is(main,.variant).simulation .frame {
+:is(main,.variant,.analysis).simulation .frame {
   background:linear-gradient(135deg,#496eb0,#1a2a5c 45%,#273e78 80%,#668ac5);
   box-shadow:inset 0 0 0 2px #192d63,inset 0 0 0 4px var(--trial-rim),0 4px 0 #17275b,0 10px 26px #243f7955;
 }
-:is(main,.variant).simulation .board {
+:is(main,.variant,.analysis).simulation .board {
   background:linear-gradient(145deg,#e4edfbe8,#bbcfe1e8),url('/mountains.jpg') center top / 100% 320%;
   background-blend-mode:normal;
   color:#455c74;
@@ -275,9 +279,9 @@ button {-webkit-tap-highlight-color:transparent}
 /* 青瓷套装复用坐标和棋子身份，只换背景、棋框、棋面和棋子材质。沙盘保留独立配色。 */
 :root.jade {--ink:#0a5046;background:radial-gradient(ellipse at 70% 20%,#f3f5db99,transparent 60%),
   repeating-linear-gradient(118deg,#466d5510 0 2px,transparent 2px 31px),linear-gradient(145deg,#e4efdb,#9bc7bb 75%,#709d92) fixed}
-.jade :is(main,.variant):not(.simulation) .frame {background:linear-gradient(125deg,#9acaba,#265348 35%,#164d45 75%,#7fbbaa);
+.jade :is(main,.variant,.analysis):not(.simulation) .frame {background:linear-gradient(125deg,#9acaba,#265348 35%,#164d45 75%,#7fbbaa);
  box-shadow:inset 0 0 0 2px #204837,inset 0 0 0 4px #d4e3bd,0 5px 0 #173e38,0 18px 35px #174a433d}
-.jade :is(main,.variant):not(.simulation) .board {color:#3f7169;background:radial-gradient(ellipse at 40% 40%,#eff5d9,#bcdaca 85%);box-shadow:inset 0 0 20px #447e6b55}
+.jade :is(main,.variant,.analysis):not(.simulation) .board {color:#3f7169;background:radial-gradient(ellipse at 40% 40%,#eff5d9,#bcdaca 85%);box-shadow:inset 0 0 20px #447e6b55}
 .jade :is(.token,.departing) .disc:not(.hidden-face) {background:radial-gradient(circle at 36% 30%,#fffef3,#e4f3e6 52%,#9bc6b4 84%,#638e82) !important;
   display:grid;place-items:center;border-radius:50%;border:.27cqw solid #51766d;
   box-shadow:inset 0 0 0 .44cqw #edffef,inset 0 0 0 .64cqw #619180,0 .44cqw #3d7165;
