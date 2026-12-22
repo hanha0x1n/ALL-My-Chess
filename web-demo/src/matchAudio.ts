@@ -2,11 +2,11 @@
 import type { Game } from './game.ts'
 import type { Settings } from './localMatch.ts'
 import { playLanding } from './pieceSound.ts'
-import { analyse, voiceCue, words, type Cue } from './tactics.ts'
+import { analyse, isMate, voiceCue, words, type Cue } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
-// 每手只播一个文件。把播放状态绑定到落子后的局面，沙盘或回放的声音不能拖住实战 AI。
+// 每手只播一个词，动画切换不追加语音。把播放状态绑定到落子后的局面，沙盘或回放的声音不能拖住实战 AI。
 let currentVoice: { position:Game; finished:Promise<void>; stop:()=>void } | undefined
 
 export function voiceFor(position:Game) {
@@ -59,7 +59,7 @@ export function announceStep(history:readonly Game[], at:number, prefs:Pick<Sett
     ? {...after,end:undefined,winner:undefined} : after
   const result=analyse(before,position,ply,history[at-2]??prior)
   // 沙盘绝杀只报通用词，其余着法和正式对局仍遵循原有开关及优先级。
-  const cue=simulated&&position.end==='checkmate'
+  const cue=simulated&&isMate(position)
     ? (prefs.voice?'mate':undefined)
     : voiceCue(result,prefs.voice)
   speak(after,cue)

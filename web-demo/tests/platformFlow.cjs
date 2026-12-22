@@ -106,7 +106,7 @@ async function main(){
   console.log('OK 同账号第三端、断网修改、恢复后冲突选择、退出后游客隔离')
   await click(a,'返回首页')
   const finish=async p=>{
-    await click(p,'本机双人');await click(p,'开始对局')
+    await click(p,'设置');await click(p,'本机双人');await click(p,'开始对局')
     for(const n of [54,45])await p.locator('[data-at="'+n+'"]').click()
     await click(p,'对局菜单');await click(p,'认输');await click(p,'确认');await click(p,'返回首页')
   }

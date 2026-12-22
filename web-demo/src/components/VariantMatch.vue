@@ -4,7 +4,7 @@ import {inHomeHalf,blockedCannonShot} from '../variantMoves'
 import {loanName} from '../pieces'
 import {computed,ref,shallowRef,watch,onMounted,onUnmounted} from 'vue'
 import ChessBoard from './ChessBoard.vue'
-import {words,type Feedback} from '../tactics'
+import {words,isMate,type Feedback} from '../tactics'
 import {variantHints} from '../boardView'
 import {goals,goalOutcome,progress} from '../variantGoals'
 import {localKey,rememberResult} from '../platform'
@@ -137,7 +137,7 @@ function finishSkill(choice?:Cast){
     if(sim)trial.value=line
     else history.value=line
     startTurn(sim,at)
-    if(choice&&next.checked&&!game.checked||next.end==='checkmate')sound(line,line.length-1,sim)
+    if(choice&&next.checked&&!game.checked||isMate(next))sound(line,line.length-1,sim)
   }
   resetUI()
   if(!sim)save()
@@ -239,7 +239,7 @@ function silence(){
 function sound(line:Variant[],at:number,simulated=false){
   silence()
   const result=announceStep(line,at,props.prefs,simulated?prior:undefined,simulated)
-  if(!result?.main||line[at]?.end==='checkmate')return
+  if(!result?.main||isMate(line[at]))return
   feedback.value=result
   cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)
 }
@@ -254,7 +254,7 @@ watch(()=>props.room,(r,old)=>{
   if(r.skillPhase==='before'&&r.game.turn===mine.value&&trial.value){clearTrial();say('轮到己方选择技能，已返回实战')}
   if(r.skillPhase&&!trial.value){menu.value=false;chatting.value=false}
   if(old?.skillPhase==='after'&&frames.length===history.value.length&&!trial.value&&
-    (r.game.end==='checkmate'||r.game.checked&&!old.game.checked))sound(frames,frames.length-1)
+    (isMate(r.game)||r.game.checked&&!old.game.checked))sound(frames,frames.length-1)
   else if(old&&frames.length===history.value.length+1&&!trial.value)sound(frames,frames.length-1)
   else if(!trial.value&&frames.length<history.value.length){
     silence()

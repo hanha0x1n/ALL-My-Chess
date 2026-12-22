@@ -11,11 +11,11 @@ import type {RoomOptions} from '../roomProtocol'
 import type {Setup} from '../variant'
 const props=defineProps<{timedVariants?:boolean;summaryText?:string;warning?:string;resumeSpecial?:boolean
   roomEditor?:{mode:'create'|'custom';setup:Setup;fen?:string}}>()
-const emit=defineEmits<{platform:[];start:[number,boolean,Options];resume:[];settings:[];friends:[options?:RoomOptions];special:[value:Launch];closeEditor:[];applyEditor:[setup:Setup,fen?:string];restore:[]}>()
+const emit=defineEmits<{challenge:[];platform:[];start:[number,boolean,Options];resume:[];settings:[];friends:[options?:RoomOptions];special:[value:Launch];closeEditor:[];applyEditor:[setup:Setup,fen?:string];restore:[]}>()
 const tiles=[
  ['online','联机对战','与好友同桌','M4 4h16v16H4z M4 12h16 M12 4v16 M7 7l2 2 M15 15l2 2'],
  ['ai','人机对战','五档棋力','M5 7h14l2 4v8H3v-8z M12 7V3 M10 3h4 M8 12v2 M16 12v2 M9 17h6'],
- ['local','本机双人','同屏调试','M2 20v-3q4-6 9 0v3 M13 20v-3q4-6 9 0v3 M6 5a3 3 0 1 0 .1 0 M17 5a3 3 0 1 0 .1 0'],
+ ['challenge','残局闯关','连将型 · 开放型','M5 21V3m0 1h9l1 2h5l-2 4 2 4h-6l-1-2H5M2 21h6'],
  ['hidden','揭棋','阵营揭棋 · 纯揭棋','M12 2a10 10 0 1 1-.1 0 M9 9a3 3 0 1 1 4 3q-1 1-1 2 M12 17v.2'],
  ['custom','自定义棋局','摆棋与导入','M3 3h18v18H3z M3 9h18 M3 15h18 M9 3v18 M15 3v18 M3 3l6 6 M15 15l6 6'],
  ['create','创造模式','组合你的规则','M12 2L2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5']
@@ -32,8 +32,10 @@ if(props.roomEditor){
 const untimed=computed(()=>props.timedVariants===false&&(!!fen.value||special(setup.value)))
 const activeGroup=computed(()=>groups[tab.value]!)
 const configKey=localKey('xiangqi.creation.rules')
-const title=computed(()=>tiles.find(t=>t[0]===source.value)?.[1])
+defineExpose({openLocal:()=>choose('local')})
+const title=computed(()=>source.value==='local'?'本机双人':tiles.find(t=>t[0]===source.value)?.[1])
 function choose(k:string){
+  if(k==='challenge')return emit('challenge')
   if(k==='online')return emit('friends')
   error.value='';source.value=k;setup.value=blank();fen.value=undefined;tab.value=0
   player.value=k==='local'?'local':'ai'
@@ -130,7 +132,7 @@ function go(){
         <button v-if="summaryText" aria-label="继续上一局" class="wide primary" @click="emit('resume')">继续对局 · {{summaryText}}</button>
         <button v-if="resumeSpecial" class="wide primary" @click="emit('restore')">继续特殊对局</button>
         <button aria-label="棋友大厅" class="wide club" @click="emit('platform')"><b>棋友大厅</b><small>{{account?.profile.name??'账号'}}　/　排位　/　历史对局</small><span>›</span></button>
-        <p class="edition">中国象棋　/　v12.2</p>
+        <p class="edition">中国象棋　/　v13.5.2</p>
       </template>
       <template v-else>
         <div class="row"><h2>{{title}}</h2><button class="link" aria-label="返回" @click="back">‹ 返回</button></div>

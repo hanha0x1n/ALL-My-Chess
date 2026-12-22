@@ -11,11 +11,14 @@ export const words = {
   center:'当头炮', fairy:'仙人指路', fork:'捉双', skewer:'串打', reveal:'闪击',
   advisor:'破士', elephant:'破象', trap:'打死車',
   pinRook:'将军抽車', pinHorse:'将军抽马', pinCannon:'将军抽炮',
+  moon:'海底捞月', skyEarth:'天地炮', springHorse:'拔簧马', crown:'平顶冠',
+  stalemate:'困毙', palace:'闷宫', clamp:'夹车炮', bolt:'铁门栓',
+  tiger:'侧面虎', fish:'钓鱼马', horseRook:'列马車', smother:'闷杀',
   mate:'绝杀', battery:'重炮', stagger:'双車错', horse:'马后炮', double:'双将', corner:'八角马', face:'对面笑',
 } as const
 export type Cue = keyof typeof words
 // 同时匹配时按此顺序展示，保留其它命中供用户切换。
-export const finishes = ['stagger','battery','horse','corner','double','face'] as const
+export const finishes = ['moon','stagger','skyEarth','springHorse','crown','stalemate','clamp','bolt','horseRook','tiger','fish','palace','smother','battery','horse','corner','double','face'] as const
 export type Finish = typeof finishes[number]
 // 开局和将死单列。普通行棋先选将军组合，再选战术，最后才是吃子类基础词。
 const openings = ['center','fairy','knight','bishop'] as const
@@ -43,8 +46,22 @@ function ray(pieces: Piece[], from:number, dx:number, dy:number) {
   }).sort((a,b)=>Math.abs(a.at-from)-Math.abs(b.at-from))
 }
 
+// 无着时区分将死和困毙，认输、超时等终局不播放杀法。
+export const isMate=(g?:Game)=>g?.end==='checkmate'||g?.end==='stalemate'
+// 杀法可以只有语音。动画与片段独立，避免用没有视频的语音编号拼出无效地址。
+const videos=new Set<Finish>(['stagger','battery','horse','corner','double','face'])
+export const hasVideo=(id:Finish)=>videos.has(id)
+export function mateScene(g:Game,view?:'live'|'review'|'trial'|'preview'):Finish[]|undefined{
+  if(view==='preview'||!isMate(g))return
+  if(view==='trial')return []
+  const matches=findFinishes(g)
+  // 无专属视频的主项只盖杀法名，不误播优先级更低的片段。
+  return matches[0]&&!hasVideo(matches[0])?[matches[0]]:matches.filter(hasVideo)
+}
+
 // 只在引擎已确认将死后命名。移去配合子再试逃将，避免把远处的闲子算作杀法。
 export function findFinishes(g:Game): Finish[] {
+  if(g.end==='stalemate'&&g.winner&&!g.checked)return ['stalemate']
   if (g.end!=='checkmate' || !g.winner) return []
   const king=g.pieces.find(p=>p.side===g.turn && p.kind==='general')!
   const {attackers,simulate}=tacticalBoard(g)
@@ -52,16 +69,120 @@ export function findFinishes(g:Game): Finish[] {
   const checks=attackers(g.pieces,king.at,g.winner).filter(visible)
   if(!checks.length)return []
   const hits=new Set<Finish>()
+  // 换到将帅视角，前方始终朝河。试移将帅后再查控制，原位不能继续挡車或当炮架。
+  const home=king.side==='red'?9:0
+  const front=king.at+(home===9?-9:9)
+  const base=row(king.at)===home&&Math.abs(col(king.at)-4)<=1
+  const center=col(king.at)===4
+  const at=(to:number)=>g.pieces.find(p=>p.at===to)
+  function guards(to:number) {
+    const board=g.pieces.filter(p=>p.at!==to).map(p=>p.id===king.id?{...king,at:to}:p)
+    return attackers(board,to,g.winner!).filter(visible)
+  }
+  // 末手落点在合成、翻暗子或炮击弹回时未必是刚走的棋子。
+  const action=(g as Partial<Variant>).action
+  const last=g.last
+  const moved=last&&(!action||action.op==='walk')&&!at(last.from)?at(last.to):undefined
+  if(last&&moved&&moved.side===g.winner&&visible(moved)){
+    // 只认底线横走一步收官。刚进底线、早已停在底线的兵卒都不算。
+    if(has(moved,'pawn')&&row(last.from)===home&&row(last.to)===home&&
+       Math.abs(last.to-last.from)===1)hits.add('moon')
+
+    // 把車放回原位，验证它确实挡住了这匹将军马。马不蹩腿时不能触发。
+    if(has(moved,'rook')&&checks.some(p=>has(p,'horse')&&p.id!==moved.id)){
+      const restored=g.pieces.map(p=>p.id===moved.id?{...p,at:last.from}:p)
+      const prior=attackers(restored,king.at,moved.side)
+      const released=checks.some(p=>{
+        if(!has(p,'horse')||p.id===moved.id||prior.some(q=>q.id===p.id))return false
+        const x=col(king.at)-col(p.at),y=row(king.at)-row(p.at)
+        const leg=p.at+(Math.abs(x)===2?Math.sign(x):9*Math.sign(y))
+        return Math.abs(x*y)===2&&last.from===leg
+      })
+      if(released&&(checks.includes(moved)||escapesWithout(moved)))hits.add('springHorse')
+    }
+  }
+
+  // 炮要么隔一子将军，要么隔两子牵制守子。试撤守子后复查炮路，排除禁吃、定身及多余阻挡。
+  function cannonLine(dx:number,dy:number){
+    const [first,second,third]=ray(g.pieces,king.at,dx,dy)
+    if(!first||!second||!visible(first)||!visible(second))return
+    if(has(second,'cannon')&&checks.includes(second))return 'check'
+    if(!third||!visible(third)||third.side!==g.winner||!has(third,'cannon'))return
+    const blocker=[first,second].find(p=>p.side===king.side)
+    if(blocker&&attackers(g.pieces.filter(p=>p!==blocker),king.at,third.side).some(p=>p.id===third.id))return 'pin'
+  }
+  const middle=base&&center?cannonLine(0,home===9?-1:1):undefined
+  if(middle&&[-1,1].some(dx=>{
+    const bottom=cannonLine(dx,0)
+    return bottom&&(middle==='check'||bottom==='check')
+  }))hits.add('skyEarth')
+
+  // 花心是守方九宫正中。假设将帅吃掉占位子后再查根，避免把已经失去炮架的炮算作保护。
+  const flower=at(home===9?76:13)
+  const crowned=flower&&flower.side===g.winner&&visible(flower)&&(has(flower,'rook')||has(flower,'pawn'))&&
+    guards(flower.at).length>0
+  function straightRook(p:Piece,to:number){
+    const dx=Math.sign(col(p.at)-col(to)),dy=Math.sign(row(p.at)-row(to))
+    return has(p,'rook')&&(!dx||!dy)&&ray(g.pieces,to,dx,dy)[0]?.id===p.id
+  }
+  // 夹车炮的两条平行线可以互换。車将军时查双炮，重炮将军时查車。
+  function sealsParallel(horizontal:boolean,need:'rook'|'battery') {
+    return (horizontal?[9,-9]:[1,-1]).some(d=>{
+      const to=king.at+d
+      if(Math.abs(row(to)-home)>2||Math.abs(col(to)-4)>1||to<0||to>89||at(to))return false
+      return guards(to).some(p=>{
+        if(horizontal?row(p.at)!==row(to):col(p.at)!==col(to))return false
+        if(need==='rook')return straightRook(p,to)
+        if(!has(p,'cannon'))return false
+        const [screen,gun]=ray(g.pieces,to,Math.sign(col(p.at)-col(to)),Math.sign(row(p.at)-row(to)))
+        return gun?.id===p.id&&screen?.side===p.side&&visible(screen)&&has(screen,'cannon')
+      })
+    })
+  }
+  function rookMate(rook:Piece){
+    if(!straightRook(rook,king.at))return
+    if(sealsParallel(row(rook.at)===row(king.at),'battery'))hits.add('clamp')
+    if(!base||row(rook.at)!==home)return
+    // 中炮钉住门前的垫子。移开任一层后必须真能将军，不能只看中路有没有炮。
+    if(center){
+      if(at(front)?.side===king.side&&middle==='pin')hits.add('bolt')
+      // 贴身車有马保护时，先认列马車。将帅试吃車后还要检查马腿。
+      if(Math.abs(rook.at-king.at)===1&&guards(rook.at).some(p=>has(p,'horse')&&
+        Math.abs(col(p.at)-col(rook.at))*Math.abs(row(p.at)-home)===2))hits.add('horseRook')
+    }
+    if(at(front)?.side===king.side)return
+    for(const p of guards(front)){
+      if(!has(p,'horse'))continue
+      const dx=Math.abs(col(p.at)-col(front)),dy=Math.abs(row(p.at)-row(front))
+      if(dx===1&&dy===2&&!center)hits.add('tiger')
+      // 钓鱼马只认对方第三排的两个指定点，底线马即使封住同一逃位也不算。
+      const fishPoint=home===0?p.at:89-p.at
+      if(dx===2&&dy===1&&(fishPoint===20||fishPoint===24))hits.add('fish')
+    }
+  }
   if (checks.length>=2) hits.add('double')
   for (const piece of checks) {
     const x=col(piece.at)-col(king.at), y=row(piece.at)-row(king.at)
     if (has(piece,'cannon') && (!x||!y)) {
-      const screen=ray(g.pieces,king.at,Math.sign(x),Math.sign(y))[0]!
-      if (visible(screen)&&screen.id!==piece.id && screen.side===g.winner) {
-        if (has(screen,'cannon')) hits.add('battery')
+      const [screen,gun]=ray(g.pieces,king.at,Math.sign(x),Math.sign(y))
+      if(crowned&&piece.id!==flower.id&&gun===piece&&screen&&visible(screen))hits.add('crown')
+      if (screen&&visible(screen)&&screen.id!==piece.id && screen.side===g.winner) {
+        if (has(screen,'cannon')) {
+          hits.add('battery')
+          if(sealsParallel(x!==0,'rook'))hits.add('clamp')
+        }
         if (has(screen,'horse') && Math.abs(screen.at-king.at)===(x ? 2 : 18)) hits.add('horse')
       }
+      // 炮借对方紧邻将帅的子将军，其余方向也被守方自己堵住。
+      if(screen?.side===king.side&&visible(screen)&&Math.abs(screen.at-king.at)===(x?1:9)){
+        const blocks=[-1,1,-9,9].map(d=>king.at+d)
+          .filter(to=>to>=0&&to<90&&Math.abs(row(to)-home)<=2&&Math.abs(col(to)-4)<=1)
+          .map(at).filter((p):p is Piece=>p?.side===king.side)
+        if(blocks.length>=2&&blocks.every(visible))
+          hits.add(blocks.every(p=>p.kind==='advisor')?'palace':'smother')
+      }
     }
+    if(has(piece,'rook'))rookMate(piece)
     if (has(piece,'rook') && (!x||!y) && g.pieces.some(p=>visible(p)&&has(p,'rook') && p.side===piece.side && p.id!==piece.id &&
       (x===0 ? Math.abs(col(p.at)-col(piece.at))===1 : Math.abs(row(p.at)-row(piece.at))===1) &&
       escapesWithout(p))) hits.add('stagger')
@@ -179,7 +300,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     if (openingPiece.kind==='pawn' && [56,60].includes(step.from) && step.to===step.from-9) hits.add('fairy')
   }
   const mates=findFinishes(g)
-  if (g.end==='checkmate') {
+  if (isMate(g)) {
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {

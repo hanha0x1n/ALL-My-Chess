@@ -71,7 +71,7 @@ async function sequence(browser, url, touch) {
   page.setDefaultTimeout(7000)
   await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
   await page.goto(url)
-  await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
+  await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
   await page.locator('.token').first().waitFor()
   const hit = loc => touch ? loc.tap() : loc.click()
   const at = n => hit(page.locator('[data-at="'+n+'"]'))
@@ -461,7 +461,7 @@ async function run() {
     page.on('pageerror',e => errors.push(e.message))
     await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
     await page.goto(url)
-    await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
+    await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:'本机双人'}).click();await page.getByRole('button',{name:'开始对局'}).click()
     await page.locator('.token').first().waitFor()
     await page.evaluate(() => document.fonts.ready)
     for (const [width,height] of sizes) {

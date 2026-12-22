@@ -9,7 +9,8 @@ import {analysePosition,releaseEngine} from '../engine'
 import {MissingScore,boardOnly,finalScore,height,nextIndex,scoreText,type Analysis} from '../review'
 import {sandbox,choose,current,undo,type Session} from '../session'
 import {moveHints} from '../boardView'
-import {announceStep,stopVoice} from '../matchAudio'
+import {useMoveNotice} from '../useMoveNotice'
+import {stopVoice,voiceFor} from '../matchAudio'
 import {playPiece} from '../pieceSound'
 import type {Settings} from '../localMatch'
 
@@ -25,6 +26,18 @@ const working=ref(false)
 const done=computed(()=>data.value.filter(Boolean).length)
 const trial=ref<Session>()
 const notice=ref('')
+const {notice:call,hideNotice,announceMove}=useMoveNotice()
+// 只有主动向前播放才触发棋盘反馈。分析刷新、回退、切换筛选和返回都保持静态。
+const played=shallowRef<Game>()
+function quiet(){
+  played.value=undefined
+  hideNotice()
+  stopVoice()
+}
+function forward(line:Game[],at:number,previous?:Game){
+  played.value=line[at]
+  announceMove(line,at,props.prefs,previous,true)
+}
 const error=ref('')
 const paused=ref(false)
 let pending:AbortController|undefined
@@ -71,7 +84,7 @@ async function run(){
   }finally{if(pending===task){pending=undefined;working.value=false}}
 }
 function visibility(){
-  if(document.hidden){stopVoice();pause()}
+  if(document.hidden){quiet();pause()}
   else if(!trial.value)void run()
 }
 const prior=computed(()=>frames[Math.max(0,cursor.value-1)]!)
@@ -108,7 +121,7 @@ function selectFilter(f:typeof filters[number]){
   filter.value=f
   follow=false
   awaitingFilter=!visible.value.length
-  if(!visible.value.includes(cursor.value)&&visible.value.length)jump(visible.value[0]!)
+  if(!visible.value.includes(cursor.value)&&visible.value.length)jump(visible.value[0]!,true)
   center()
 }
 async function evaluateHand(i:number,signal:AbortSignal){
@@ -135,34 +148,47 @@ const demo=shallowRef<Variation>()
 const tick=ref(0)
 const running=ref(false)
 let timer:number|undefined
+let playback=0
 function stopDemo(){
+  playback++
   clearTimeout(timer)
   running.value=false
 }
 function playDemo(){
   if(!demo.value)return
-  if(tick.value>=demo.value.names.length)tick.value=0
+  if(tick.value>=demo.value.names.length){quiet();tick.value=0}
   running.value=true
-  timer=window.setTimeout(()=>{
-    if(!demo.value)return
+  const token=++playback
+  const line=demo.value
+  // 不截断较长的战术语音。暂停、换线、退出后，旧回调不能推进新变化。
+  timer=window.setTimeout(async()=>{
+    await voiceFor(line.boards[tick.value]!)
+    if(token!==playback||line!==demo.value)return
     tick.value++
-    if(tick.value<demo.value.names.length)playDemo()
+    forward(line.boards,tick.value,frames[cursor.value-2])
+    if(tick.value<line.names.length)playDemo()
     else stopDemo()
   },1050)
 }
 function showDemo(line:Variation){
   follow=false
   stopDemo()
+  quiet()
   demo.value=line
   tick.value=0
   playDemo()
 }
 function exitDemo(){
   stopDemo()
+  quiet()
   demo.value=undefined
 }
 function seek(n:number){
   stopDemo()
+  if(!demo.value||tick.value===n)return
+  quiet()
+  if(n>tick.value)forward(demo.value.boards,n,frames[cursor.value-2])
+  else if(props.prefs.sound)playPiece('undo')
   tick.value=n
 }
 const demoCaption=computed(()=>{
@@ -173,14 +199,22 @@ const demoCaption=computed(()=>{
   return labels[start.turn]+' '+line.names[n-1]+(taken?' · 吃'+taken.name:'')+
     (now.end?' · '+endings[now.end]:now.checked?' · 将军':'')
 })
-function jump(at:number){
+function jump(at:number,silent=false){
   follow=awaitingFilter=false
   if(at<0||at>count||trial.value)return
-  stopVoice()
-  if(props.prefs.sound&&Math.abs(at-cursor.value)===1)playPiece(at>cursor.value?'place':'undo')
+  quiet()
+  if(!silent&&at>cursor.value)forward(frames,at)
+  else if(!silent&&props.prefs.sound&&at===cursor.value-1)playPiece('undo')
   cursor.value=at
   center()
   view.value='actual'
+}
+function compare(mode:typeof view.value){
+  if(mode===view.value)return
+  quiet()
+  view.value=mode
+  if(mode==='actual')forward(frames,cursor.value)
+  if(mode==='best'&&proposal.value)forward([prior.value,proposal.value],1,frames[cursor.value-2])
 }
 // 只在筛选结果中翻页，初始局面与完整逐手导航可由全局或走势进入。
 const paging=computed(()=>filter.value!=='全局'&&visible.value.length>0)
@@ -199,12 +233,12 @@ function simulate(){
   follow=awaitingFilter=false
   if(base.value.end)return
   pause()
-  stopVoice()
+  quiet()
   notice.value=''
   trial.value=sandbox(base.value,frames[cursor.value-(view.value==='prior'?2:1)])
 }
 function leaveTrial(){
-  stopVoice()
+  quiet()
   trial.value=undefined
   void run()
 }
@@ -213,12 +247,12 @@ function choosePoint(at:number){
   if(!s)return
   const state=choose(s,at)
   notice.value=state==='long-check'?'长将请变招':state==='illegal'?'此处不能走':''
-  if(state==='moved')announceStep(s.history,s.history.length-1,props.prefs,s.prior,true)
+  if(state==='moved')announceMove(s.history,s.history.length-1,props.prefs,s.prior,true)
   else if(props.prefs.sound&&(state==='selected'||state==='cancelled'))playPiece(state==='selected'?'lift':'place')
 }
 function takeBack(){
   if(!trial.value||!undo(trial.value))return
-  stopVoice();notice.value=''
+  quiet();notice.value=''
   if(props.prefs.sound)playPiece('undo')
 }
 function back(e:Event){
@@ -236,7 +270,7 @@ onMounted(()=>{
   void run()
 })
 onBeforeUnmount(()=>{
-  destroyed=true;pause();stopVoice();releaseEngine()
+  destroyed=true;pause();quiet();releaseEngine()
   window.removeEventListener('keydown',back,true)
   window.removeEventListener('chess-back',back,true)
   document.removeEventListener('visibilitychange',visibility)
@@ -246,11 +280,12 @@ onBeforeUnmount(()=>{
 <template>
 <div class="analysis" :class="{simulation:trial}">
   <div class="study-board">
-    <ChessBoard :view="trial?'trial':'preview'" :game="board" :playing="!trial" :flipped="flipped"
+    <ChessBoard :view="trial||played===board?'trial':'preview'" :game="board" :playing="!trial" :flipped="flipped"
       :selected="trial?.selected??null" :targets="targets" :show-lights="!!trial&&prefs.lights"
       :show-recent="demo?tick>0:view!=='prior'||!!trial" @choose="choosePoint">
       <span v-if="trial" class="trial-seal">沙盘</span>
     </ChessBoard>
+    <div v-if="call" :key="call.id" class="call" role="status"><span>{{call.text}}</span></div>
   </div>
   <section class="paper" @pointerdown="stopFollowing" @keydown="stopFollowing">
     <div class="row title">
@@ -309,9 +344,9 @@ onBeforeUnmount(()=>{
         <b>{{cursor?scoreText(before)+' → ':''}}{{scoreText(after)}}</b>
       </div>
       <div v-if="cursor" class="row compare">
-        <button :aria-pressed="view==='prior'" @click="view='prior'">走前</button>
-        <button :aria-pressed="view==='actual'" @click="view='actual'"><small>实战</small>{{notation(prior,actual.last!)}}</button>
-        <button :disabled="!proposal" :aria-pressed="view==='best'" @click="view='best'"><small>皮卡鱼推荐</small>{{before?.line?.[0]??(gap?'—':'…')}}</button>
+        <button :aria-pressed="view==='prior'" @click="compare('prior')">走前</button>
+        <button :aria-pressed="view==='actual'" @click="compare('actual')"><small>实战</small>{{notation(prior,actual.last!)}}</button>
+        <button :disabled="!proposal" :aria-pressed="view==='best'" @click="compare('best')"><small>皮卡鱼推荐</small>{{before?.line?.[0]??(gap?'—':'…')}}</button>
       </div>
       <div class="insight">
         <div v-if="error" class="row"><span role="alert">{{error}}</span><button @click="run">重试</button></div>

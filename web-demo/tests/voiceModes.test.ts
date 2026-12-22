@@ -49,9 +49,9 @@ for(const creative of [false,true])test((creative?'创造规则':'普通规则')
   }
 })
 
-test('双車错排在所有杀法之前，沙盘只播通用绝杀，实战保留杀法',()=>{
-  assert.equal(finishes[0],'stagger')
-  for(const name of ['双車错兼对面笑','红方重炮']){
+test('海底捞月优先于双車错，沙盘只播通用绝杀，实战保留杀法',()=>{
+  assert.deepEqual(finishes.slice(0,2),['moon','stagger'])
+  for(const name of ['海底捞月','双車错兼对面笑','红方重炮']){
     const sample=samples.find(s=>s.name===name)!
     const line=framesFor(sample)
     played.length=0

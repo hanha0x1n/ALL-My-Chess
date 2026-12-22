@@ -107,7 +107,7 @@ async function run(){
     await click(b,'菜单');await click(b,'和棋');await click(b,'本局回放');await click(b,'下一步')
     await see(b,'車1');await click(b,'下一步');await see(b,'马2')
     console.log('OK 仅开关可操作、设置重启、无时限、走前借車暂存、走后借马、禁吃与回放')
-    await b.reload();await click(b,'本机双人');await click(b,'开始对局')
+    await b.reload();await click(b,'设置');await click(b,'本机双人');await click(b,'开始对局')
     await b.locator('.clocks').waitFor()
     await homeB();await click(b,'自定义棋局');await click(b,'使用这个局面');await see(b,'本局不限时')
     await click(b,'另开新局');await click(b,'放弃并开局');await b.locator('.status').waitFor()

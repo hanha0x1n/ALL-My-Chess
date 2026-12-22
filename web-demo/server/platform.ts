@@ -1,4 +1,5 @@
 // 在线平台只依赖 Node 自带的 SQLite。账号、好友、同步项与终局持久化，排队和席位随进程存在。
+import {mergeProgress,validProgress} from '../src/endgameProgress.ts'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,randomUUID,randomInt,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
@@ -30,6 +31,7 @@ export function openDatabase(file:string){
     CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY,uid TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS friends(sender TEXT,receiver TEXT,accepted INTEGER DEFAULT 0,PRIMARY KEY(sender,receiver));
     CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY,red TEXT,black TEXT,winner TEXT,ranked INTEGER,played INTEGER,record TEXT);
+    CREATE TABLE IF NOT EXISTS endgames(uid TEXT PRIMARY KEY,progress TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS items(uid TEXT,key TEXT,rev INTEGER,value TEXT,PRIMARY KEY(uid,key));
   `)
   db.exec(`CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY);
@@ -208,6 +210,19 @@ export function platform(rooms:Map<string,Room>,file=':memory:'){
       waiting.delete(uid)
       for(const [id,i] of invites)if(i.from===uid)invites.delete(id)
       return {ok:true}
+    }
+    // 只用已认证的用户编号，旧设备的空档或离线存档不能清空服务端进度。
+    if(op==='endgames'){
+      check(validProgress(data.progress),'闯关进度格式错误')
+      db.exec('BEGIN IMMEDIATE')
+      try{
+        const previous=db.prepare('SELECT progress FROM endgames WHERE uid=?').get(uid)
+        const progress=mergeProgress(JSON.parse(String(previous?.progress??'{}')),data.progress)
+        const text=JSON.stringify(progress)
+        if(previous?.progress!==text)db.prepare('INSERT OR REPLACE INTO endgames VALUES(?,?)').run(uid,text)
+        db.exec('COMMIT')
+        return {progress}
+      }catch(e){db.exec('ROLLBACK');throw e}
     }
     if(op==='library')return library(uid)
     if(op==='put')return put(uid,data.item as SyncItem)

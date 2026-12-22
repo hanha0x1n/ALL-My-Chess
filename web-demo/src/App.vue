@@ -15,13 +15,16 @@ import { drawWarning } from './rules/adjudication'
 import { waitForMove } from './pace'
 import AccountEntry from './components/AccountEntry.vue'
 import PlatformHub from './components/PlatformHub.vue'
+import {syncProgress,onProgressChange} from './challengeStore'
 import {account,localKey,changeItem,rememberResult} from './platform'
+import EndgameChallenge from './components/EndgameChallenge.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
-import { words, type Feedback } from './tactics'
-import { setMusic, announceStep, stopVoice } from './matchAudio'
+import { isMate } from './tactics'
+import { useMoveNotice } from './useMoveNotice'
+import { setMusic, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
@@ -60,6 +63,12 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
 const hub=ref(false)
+const challenge=ref(false)
+const menuHome=ref<InstanceType<typeof HomeScreen>>()
+function openLocal(){
+  show()
+  menuHome.value?.openLocal()
+}
 const entry=ref(!account)
 try{if(sessionStorage.getItem('guest'))entry.value=false}catch{/* 未授权存储 */}
 function enterGuest(){
@@ -122,22 +131,14 @@ const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐', timedVariants:'非普通模式计时' }
 // 每次成功落子只分析一次。回放传入当前游标，沙盘保留入口前一手以判断再将。
-const notice=shallowRef<Feedback>()
-let noticeTimer:number
-function hideNotice() {
-  clearTimeout(noticeTimer)
-  notice.value=undefined
-}
+const {notice,hideNotice,announceMove}=useMoveNotice()
 function silence() {
   hideNotice()
   stopVoice()
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
-  if (!result?.main || history[at]?.end==='checkmate') return
-  notice.value=result
-  noticeTimer=window.setTimeout(hideNotice,1350)
+  announceMove(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
 }
 function musicState() {
   setMusic(prefs.value.music && active.value && !waiting.value && !real.value.end && !document.hidden)
@@ -346,6 +347,9 @@ function reconcile() {
 }
 let interval: number
 onMounted(()=>{
+  void syncProgress()
+  window.addEventListener('online',syncProgress)
+  window.addEventListener('storage',onProgressChange)
   try{hub.value=sessionStorage.getItem('open-club')==='yes';sessionStorage.removeItem('open-club')}catch{/* 本机存储不可用时仍可选局 */}
   refreshVariant()
   try {
@@ -364,6 +368,8 @@ onMounted(()=>{
   window.addEventListener('chess-back',nativeBack)
 })
 onUnmounted(()=>{
+  window.removeEventListener('online',syncProgress)
+  window.removeEventListener('storage',onProgressChange)
   silence()
   setMusic(false)
   document.documentElement.classList.remove('jade')
@@ -418,7 +424,7 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
     if(next.end){trial.value=undefined;show()}
     if(!trial.value){
       announce(live.value.history,live.value.history.length-1)
-      if(next.end==='checkmate') playing.value=true
+      if(isMate(next)) playing.value=true
       else if(next.end) nextTick(finish)
     }
     tick()
@@ -566,7 +572,7 @@ function handlePoint(at: number) {
   completeTurn(clock.value,now.value)
   if(game.value.end)pause(clock.value,now.value)
   save()
-  if (game.value.end === 'checkmate') playing.value = true
+  if (isMate(game.value)) playing.value = true
   else if (game.value.end) nextTick(finish)
 }
 function handleUndo() {
@@ -597,7 +603,8 @@ function returnToBoard() {
   <VariantMatch v-else-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
   <PlatformHub :prefs="prefs" v-else-if="hub" @login="entry=true" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
-  <HomeScreen @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
+  <EndgameChallenge v-else-if="challenge" :prefs="prefs" @close="challenge=false"/>
+  <HomeScreen ref="menuHome" @challenge="challenge=true" @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else v-show="!analysing" :class="{ simulation: trial }">
     <header>
@@ -639,8 +646,8 @@ function returnToBoard() {
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
-        <div v-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
-          <span>{{ words[notice.main] }}</span>
+        <div v-if="notice && !toast" class="call" :key="notice.id" role="status">
+          <span>{{ notice.text }}</span>
         </div>
       </div>
     </div>
@@ -709,6 +716,7 @@ function returnToBoard() {
         <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
           :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
         <p class="audio-note">计时设置对新开的揭棋、创造及自定义棋局生效。联机以房主设置为准。关闭战术语音后仍播报将军和吃子。</p>
+        <button v-if="!active" class="wide" aria-label="本机双人" @click="openLocal">本机双人 · 同屏调试</button>
         <button class="primary wide" @click="show()">完成</button>
       </template>
       <template v-else-if="panel==='load'">

@@ -14,7 +14,7 @@ import { moveHints } from '../boardView'
 import { replay } from '../record'
 import { notation } from '../notation'
 import { playPiece } from '../pieceSound'
-import { words } from '../tactics'
+import { words, isMate } from '../tactics'
 import { announceStep, stopVoice, setMusic } from '../matchAudio'
 
 const props=defineProps<{code:string; room:RoomView; prefs:Settings; connected:boolean; busy:boolean; skew:number; error:string;
@@ -66,7 +66,7 @@ function clearCall(){
 function showStep(history:Game[],i:number){
   clearCall()
   const found=announceStep(history,i,props.prefs,trial.value?trial.value.prior:openingPrior,!!trial.value)
-  if (history[i]?.end!=='checkmate' && found?.main) hint(words[found.main])
+  if (!isMate(history[i]) && found?.main) hint(words[found.main])
 }
 function undoTrial(){
   if (!trial.value || !undo(trial.value)) return
