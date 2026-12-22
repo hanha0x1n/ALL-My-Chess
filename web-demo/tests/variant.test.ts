@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {threats as variantLights,variantHints} from '../src/boardView.ts'
 import {afterSkill,begin,blank,actions,advance,checked,plays,variantReplay,groups,type Flag,type Op,type Variant,type Setup} from '../src/variant.ts'
+import {dealOf} from '../src/veil.ts'
 import {chooseVariant} from '../src/variantAI.ts'
 import {drawWarning} from '../src/rules/adjudication.ts'
 import {quietLine} from './positions.ts'
@@ -176,7 +177,8 @@ test('混合开关随机对局，逐手检查唯一编号、位置、将帅安�
       assert.ok(!checked(next.pieces,g.turn,s))
       history.push(next)
     }
-    assert.deepEqual(variantReplay(s,undefined,plays(history)),history)
+    // 完整本地存档要复用开局底牌，否则暗子揭开后能否应将可能不同。
+    assert.deepEqual(variantReplay(s,undefined,plays(history),dealOf(history[0]!)),history)
   }
 })
 
