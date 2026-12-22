@@ -2,28 +2,19 @@
 import type { Game } from './game.ts'
 import type { Settings } from './localMatch.ts'
 import { playLanding } from './pieceSound.ts'
-import { analyse, isMate, voiceCue, words, type Cue, type Finish } from './tactics.ts'
+import { analyse, isMate, voiceCue, words, type Cue } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
-// 每手选一条播报，特殊杀法分两段。把播放状态绑定到落子后的局面，沙盘或回放的声音不能拖住实战 AI。
+// 每手只播一个词，动画切换不追加语音。把播放状态绑定到落子后的局面，沙盘或回放的声音不能拖住实战 AI。
 let currentVoice: { position:Game; finished:Promise<void>; stop:()=>void } | undefined
 
 export function voiceFor(position:Game) {
   return currentVoice?.position===position ? currentVoice.finished : undefined
 }
 
-// 特殊杀法先报名称，在动画切换时补「绝杀」。跳过、退回或新落子均取消后半句。
-let pending:{position:Game;name:Finish}|undefined
 export function stopVoice() {
-  pending=undefined
   currentVoice?.stop()
-}
-export function playMateSuffix(name:Finish){
-  if(pending?.name===name)speak(pending.position,'mate')
-}
-export function cancelMateSuffix(){
-  pending=undefined
 }
 
 function speak(position:Game, cue?:Cue) {
@@ -71,11 +62,7 @@ export function announceStep(history:readonly Game[], at:number, prefs:Pick<Sett
   const cue=simulated&&isMate(position)
     ? (prefs.voice?'mate':undefined)
     : voiceCue(result,prefs.voice)
-  const name=result.mates[0]
-  if(!simulated&&name&&cue===name){
-    speak(after,name)
-    pending={position:after,name}
-  }else speak(after,cue)
+  speak(after,cue)
   return result
 }
 

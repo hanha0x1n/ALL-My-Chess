@@ -216,7 +216,7 @@ async function run(){
           assert.equal(await q.locator('video').count(),0)
           await q.waitForFunction(()=>document.querySelector('video')?.currentTime>.08)
           assert.match(await q.locator('video').getAttribute('src'),/battery.mp4/)
-          assert.deepEqual(await q.evaluate(()=>window.heard),['/voice/battery.wav','/voice/mate.wav'])
+          assert.deepEqual(await q.evaluate(()=>window.heard),['/voice/battery.wav'])
         }))
         await shot('custom-room-film')
         console.log('OK 自定义创造房两端同时将死，均先显示绝杀再播放重炮')

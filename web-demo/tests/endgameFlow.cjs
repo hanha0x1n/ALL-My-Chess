@@ -98,13 +98,14 @@ async function run(){
      if(i<4){await click('答案');await see(new RegExp('还差 '+(4-i)+' 次'))}
    }
    await click('答案');await guided()
-   await play(84,75);await guided();await play(12,13);await win()
+   await play(84,75);await guided()
+   await page.evaluate(()=>window.voices=[])
+   await play(12,13);await win()
    await page.locator('.ending .finale').waitFor()
    await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav'))
    await page.getByRole('button',{name:'困毙，点击跳过'}).waitFor()
-   await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/mate.wav'))
-   assert.deepEqual(await page.evaluate(()=>window.voices.slice(-2).map(url=>new URL(url).pathname)),['/voice/stalemate.wav','/voice/mate.wav'])
    await page.waitForTimeout(450)
+   assert.deepEqual(await page.evaluate(()=>window.voices.map(url=>new URL(url).pathname)),['/voice/stalemate.wav'])
    await shot('stalemate')
    await page.reload()
    if(await page.getByRole('button',{name:'游客进入'}).count())await click('游客进入')
