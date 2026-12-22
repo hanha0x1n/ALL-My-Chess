@@ -3,7 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import type {Game} from '../src/game.ts'
-import {announceStep,playFinishName} from '../src/matchAudio.ts'
+import {announceStep,playMateSuffix} from '../src/matchAudio.ts'
 import {sandbox,choose,undo} from '../src/session.ts'
 import {advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
 import {framesFor,samples} from './feedbackCases.ts'
@@ -29,10 +29,10 @@ function verify(line:Game[],expected:readonly Cue[],prior?:Game,label=''){
     assert.deepEqual(info?.hits,expected,label)
     const named=voice&&info?.mates[0]
     if(named){
-      assert.deepEqual(played,['/voice/mate.wav'],label)
-      playFinishName(named)
+      assert.deepEqual(played,['/voice/'+named+'.wav'],label)
+      playMateSuffix(named)
     }
-    assert.deepEqual(played,cue?[...(named?['/voice/mate.wav']:[]),'/voice/'+cue+'.wav']:[],label)
+    assert.deepEqual(played,cue?['/voice/'+cue+'.wav',...(named?['/voice/mate.wav']:[])]:[],label)
   }
   assert.equal(JSON.stringify(line),saved,label)
 }

@@ -12,7 +12,7 @@ export function handleMateBack(event: Event) {
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { hasVideo, words, type Finish } from '../tactics'
-import {playFinishName,cancelFinishName} from '../matchAudio'
+import {playMateSuffix,cancelMateSuffix} from '../matchAudio'
 import Finale from './Finale.vue'
 
 import { travelMs } from '../moveTiming'
@@ -37,7 +37,7 @@ function finish() {
 function afterIntro(){
   if(closed)return
   if(!selected.value)return finish()
-  playFinishName(selected.value)
+  playMateSuffix(selected.value)
   if(!hasVideo(selected.value)){
     phase.value='name'
     return
@@ -75,7 +75,7 @@ onMounted(()=>{
 onUnmounted(()=>{
   closed=true
   window.clearTimeout(timer)
-  if(activeSkip===finish){activeSkip=undefined;cancelFinishName()}
+  if(activeSkip===finish){activeSkip=undefined;cancelMateSuffix()}
   window.removeEventListener('keydown',handleMateBack,true)
 })
 </script>

@@ -47,7 +47,7 @@ ALL-my-chess/
 
 开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 系统设置 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v13.5 独立试玩服务
+### 启动 v13.5.1 独立试玩服务
 
 如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
@@ -95,7 +95,7 @@ node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
 
 闯关进度沿用 xiangqi.endgames.v1 和账号 ID 后缀。src/challengeStore.ts 在登录、进选关、结算、恢复联网时同步。server/platform.ts 依登录凭证在 SQLite 的 endgames 表中按账号保存。src/endgameProgress.ts 按固定关卡 ID 合并，保留任一端通关和较大失败次数。离线两端同时失败可能少计，重复上传不会重复计数。游客只能手动导入。使用持久服务测试跨版本保留，Vite 的临时服务重启不保留账号。升级时请同时重启网页服务，保留 .platform/chess.sqlite。用 `node tests/progressFlow.cjs dist-v121 "$env:TEMP\chess-progress"` 可在隔离环境验证跨端同步。
 
-实战和本局回放由 tactics.ts 按优先级选一个杀法。matchAudio.ts 先播「绝杀」，MateScene.vue 在第一段动画结束后触发专名语音。十二种新杀法配名称动画，原有六种配视频。无视频的主项不会播放低优先级的片段。普通棋局、残局闯关和复盘通过 useMoveNotice.ts 共用落子提示。复盘逐手向前、AI 模拟和沙盘只播通用绝杀，不播专属视频。历史静态预览、后退、后台分析和退出模拟不触发播报。
+实战和本局回放由 tactics.ts 按优先级选一个杀法。matchAudio.ts 先播杀法名，MateScene.vue 在「绝杀」动画结束后触发「绝杀」语音，同时展示杀法动画或视频。十二种新杀法配名称动画，原有六种配视频。无视频的主项不会播放低优先级的片段。普通棋局、残局闯关和复盘通过 useMoveNotice.ts 共用落子提示。复盘逐手向前、AI 模拟和沙盘只播通用绝杀，不播专属视频。历史静态预览、后退、后台分析和退出模拟不触发播报。
 
 浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v121` 后，可运行 `node tests/platformFlow.cjs dist-v121 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
 
