@@ -3,6 +3,7 @@
 import {lesson,acceptance,good,poor,type Lesson,type Variation} from '../reviewCoach'
 import {nextTick,computed,ref,shallowRef,onMounted,onBeforeUnmount,triggerRef} from 'vue'
 import ChessBoard from './ChessBoard.vue'
+import ReviewRadar from './ReviewRadar.vue'
 import {labels,move,endings,type Game} from '../game'
 import {notation} from '../notation'
 import {analysePosition,releaseEngine} from '../engine'
@@ -101,6 +102,14 @@ const targets=computed(()=>trial.value&&trial.value.selected!==null&&props.prefs
   moveHints(board.value,trial.value.selected):undefined)
 // 两侧局面都算完再评价这一手。缓存成品，切换筛选和播放模拟无需重算。
 const judgment=shallowRef<(Lesson|undefined)[]>(frames.map(()=>undefined))
+const radar=ref(false)
+// 逐手评语就地写入 shallowRef。打开图表时才创建快照，让后续完成的评分也能刷新。
+const radarJudgments=computed(()=>judgment.value.slice())
+function locate(ply:number){
+  radar.value=false
+  filter.value='全局'
+  jump(ply,true)
+}
 const verdict=computed(()=>judgment.value[cursor.value])
 const filter=ref<'好差棋'|'好棋'|'差棋'|'全局'>(props.initial===undefined?'好差棋':'全局')
 const filters=['好差棋','好棋','差棋','全局'] as const
@@ -258,7 +267,8 @@ function takeBack(){
 function back(e:Event){
   if(e instanceof KeyboardEvent&&e.key!=='Escape')return
   e.preventDefault();e.stopImmediatePropagation()
-  if(trial.value)leaveTrial()
+  if(radar.value)radar.value=false
+  else if(trial.value)leaveTrial()
   else if(demo.value)exitDemo()
   else emit('close')
 }
@@ -292,7 +302,13 @@ onBeforeUnmount(()=>{
       <h2>{{trial?'复盘沙盘':demo?'AI 模拟':'对局复盘'}}</h2>
       <button v-if="trial" @click="leaveTrial">返回复盘</button>
       <button v-else-if="demo" @click="exitDemo">返回复盘</button>
-      <button v-else @click="emit('close')">退出复盘</button>
+      <template v-else>
+        <button class="radar-entry" aria-label="本局六维图" aria-haspopup="dialog" @click="radar=true">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1 18 5.5V14.5L10 19 2 14.5V5.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 4 14 8 16 13 10 14 5 13 7 8Z"/></svg>
+          六维图
+        </button>
+        <button @click="emit('close')">退出复盘</button>
+      </template>
     </div>
     <template v-if="trial">
       <p>从第 {{cursor}} 手{{view==='prior'?'走前':view==='best'?'推荐着法后':'实战局面'}}模拟 · 已走 {{trial.history.length-1}} 手</p>
@@ -366,6 +382,8 @@ onBeforeUnmount(()=>{
       <p class="foot">{{base.end?'此局面已结束，点「走前」可进入沙盘':'差 · 劣 · 中 · 优 · AI　｜　AI 表示关键手命中首选'}}</p>
     </template>
   </section>
+  <ReviewRadar v-if="radar" :frames="frames" :judgments="radarJudgments" :working="working" :error="error"
+    @close="radar=false" @locate="locate"/>
 </div>
 </template>
 <style scoped>
@@ -428,5 +446,10 @@ onBeforeUnmount(()=>{
  .plot svg{height:40px}.axis{padding:1px 0 1px 4px;font-size:12px}.paper{gap:6px;padding:11px}
  .filters button,.strip button{padding:5px 3px;font-size:13px}.position strong{font-size:17px}
  .compare button{height:46px}.explain{font-size:13px}.foot{font-size:11px}
+}
+.title .radar-entry{margin-left:auto;background:var(--ink);color:#fff8df;gap:4px}
+.title .radar-entry svg{color:#ffdb8b}
+@media(max-width:380px),(orientation:landscape) and (max-width:700px){
+ .title h2{letter-spacing:0;font-size:21px}.title button{font-size:13px;padding:7px;white-space:nowrap}
 }
 </style>

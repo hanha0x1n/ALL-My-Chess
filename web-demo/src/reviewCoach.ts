@@ -4,11 +4,12 @@ import {legalMoves,move,type Game,type Piece} from './game.ts'
 import type {Step} from './rules/movement.ts'
 import {notation} from './notation.ts'
 import {analyse,words} from './tactics.ts'
+import {categories,type Dimension} from './reviewRadar.ts'
 import {assess,type Analysis} from './review.ts'
 
 export type Grade='差'|'劣'|'中'|'优'|'AI'
 export type Variation={title:string;boards:Game[];names:string[]}
-export type Lesson={grade:Grade;reason:string;lines:Variation[];loss?:number}
+export type Lesson={tags:Dimension[];grade:Grade;reason:string;lines:Variation[];loss?:number}
 const values={rook:9,horse:4,cannon:4,advisor:2,elephant:2,pawn:1,general:0}
 const value=(p?:Piece)=>p?values[p.kind]:0
 const name=(p:Piece)=>({rook:'車',horse:'马',cannon:'炮',pawn:p.name,advisor:p.name,elephant:p.name,general:p.name})[p.kind]
@@ -54,10 +55,11 @@ export function lesson(frames:Game[],i:number,a?:Analysis,b?:Analysis,branch?:{p
   const lines=[played]
   const best=!same&&a.pv?variation(before,'推荐走法',a.pv):undefined
   if(best?.names.length)lines.push(best)
-  const report=(grade:Grade,reason:string):Lesson=>({grade,reason,lines,loss})
   const side=before.turn,sign=side==='red'?1:-1
   const feedback=analyse(before,actual,i,frames[i-2])
   const tactic=feedback.hits.find(k=>['pinRook','pinHorse','pinCannon','fork','skewer','reveal','trap'].includes(k))
+  const tags=categories(i,played,best,a,b,!!tactic||feedback.mates.length>0)
+  const report=(grade:Grade,reason:string):Lesson=>({grade,reason,lines,loss,tags})
   const caught=victim(before,actual)
   const placed=actual.pieces.find(p=>p.at===s.to)!
   const reply=played.names[1]
