@@ -11,7 +11,7 @@ import { usePieceAtlas } from '../pieceAtlas'
 import { orient, threats, type MoveHints } from '../boardView'
 import type { Step } from '../rules/movement'
 import { hitsPoint } from '../pointHit'
-import { findFinishes, type Finish } from '../tactics'
+import { isMate, mateScene, type Finish } from '../tactics'
 import MateScene from './MateScene.vue'
 import BoardGrid from './BoardGrid.vue'
 import ChessPiece from './ChessPiece.vue'
@@ -25,7 +25,7 @@ const emit = defineEmits<{ choose: [at: number]; mateDone: [] }>()
 // 实战只播一次。回放重新走到末手、沙盘重新将死均可再播，退出时不重播实战。
 const mate = shallowRef<Finish[]>()
 let liveShown = false
-watch([() => props.game.end === 'checkmate', () => props.view], ([ended, view]) => {
+watch([() => isMate(props.game), () => props.view], ([ended, view]) => {
   mate.value = undefined
   if (view === 'preview') return
   if (!view || view === 'live') {
@@ -34,7 +34,7 @@ watch([() => props.game.end === 'checkmate', () => props.view], ([ended, view]) 
     liveShown = ended
   }
   // 沙盘只播放通用绝杀动画，空列表让 MateScene 在动画结束时直接关闭。
-  if (ended) mate.value = view==='trial' ? [] : findFinishes(props.game)
+  if (ended) mate.value = mateScene(props.game,view)
 }, { immediate: true })
 function dismissMate() {
   mate.value = undefined

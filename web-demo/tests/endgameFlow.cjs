@@ -29,6 +29,14 @@ async function run(){
  const buttons=page.locator('.levels button')
  const first=()=>buttons.first().click()
  try{
+   await page.addInitScript(()=>{
+     const original=HTMLMediaElement.prototype.play
+     window.voices=[]
+     HTMLMediaElement.prototype.play=function(){
+       if(this.src.includes('/voice/'))window.voices.push(this.src)
+       return original.call(this)
+     }
+   })
    await page.goto('http://127.0.0.1:'+server.httpServer.address().port)
    await click('游客进入')
    await page.locator('.tiles').waitFor()
@@ -39,19 +47,19 @@ async function run(){
    await click('返回');await click('残局闯关')
    assert.equal(await page.locator('.levels button:enabled').count(),1)
    await shot('map')
-   for(let i=0;i<4;i++)await click('下一页 ›')
-   assert.match(await buttons.last().innerText(),/40/)
-   for(let i=0;i<4;i++)await click('‹ 上一页')
+   for(let i=0;i<12;i++)await click('下一页 ›')
+   assert.match(await buttons.last().innerText(),/100/)
+   for(let i=0;i<12;i++)await click('‹ 上一页')
    await first()
-   await click('答案');await see(/还差 3 次/)
+   await click('答案');await see(/还差 5 次/)
    await click('提示');await see(/提示 · /);await shot('hint')
    await click('沙盘');await play(38,37);await see('黑方行棋')
    await click('悔棋');await see('红方行棋');await click('返回闯关')
-   await click('答案');await see(/还差 3 次/)
-   for(let i=1;i<=3;i++){
+   await click('答案');await see(/还差 5 次/)
+   for(let i=1;i<=5;i++){
      await play(38,37);await fail()
      await click('答案')
-     if(i<3)await see(new RegExp('还差 '+(3-i)+' 次'))
+     if(i<5)await see(new RegExp('还差 '+(5-i)+' 次'))
      else await see(/当前走棋错误/)
      await click('重来')
    }
@@ -66,14 +74,17 @@ async function run(){
    await first()
    await page.setViewportSize({width:1280,height:760})
    await shot('open')
-   for(let i=0;i<3;i++){
+   for(let i=0;i<5;i++){
      if(i)await click('重来')
      await play(12,11);await see('红方行棋')
      if(i===0){await click('提示');await see(/提示 · /)}
-     await play(11,10);await fail();await see(/步数已用完/)
+     await play(11,10);await see('红方行棋');await play(10,9);await fail();await see(/步数已用完/)
    }
    await click('答案');await guided()
    await play(84,75);await guided();await play(12,13);await win()
+   await page.locator('.ending .finale').waitFor()
+   await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/mate.wav'))
+   await shot('stalemate')
    await page.reload()
    if(await page.getByRole('button',{name:'游客进入'}).count())await click('游客进入')
    await click('残局闯关')
@@ -83,6 +94,13 @@ async function run(){
    }
    if(process.argv.includes('--all')){
      // 只点击棋盘和按钮，离线计算路线作为测试输入，不修改页面或通关进度。
+     // 长流程只加速等待和声音播放，保持棋规、落子、线程与解锁逻辑不变。
+     await page.evaluate(()=>{
+       const later=window.setTimeout
+       window.setTimeout=(fn,ms,...args)=>later(fn,ms===650?12:ms,...args)
+       const play=HTMLMediaElement.prototype.play
+       HTMLMediaElement.prototype.play=function(){this.playbackRate=12;return play.call(this)}
+     })
      const {levels,initial}=await import('../src/endgames.ts')
      const {move}=await import('../src/game.ts')
      const {plan}=await import('../src/endgameSolver.ts')
@@ -97,12 +115,15 @@ async function run(){
            assert.ok(s,level.id)
            if(g.turn==='red'){
              await see('红方行棋')
-             await play(s.from,s.to)
+             await page.locator('[data-at="'+s.from+'"]:visible').evaluate(el=>el.click())
+             await page.locator('[data-at="'+s.to+'"]:visible').evaluate(el=>el.click())
              left--
            }
            g=move(g,s.from,s.to)
          }
          await win()
+         await page.locator('.ending').waitFor({state:'attached'})
+         if(g.end==='stalemate')assert.ok(await page.evaluate(()=>window.voices.at(-1)?.endsWith('/voice/mate.wav')))
          console.log('PASS',level.id,level.name)
          await click(level===levels[key].at(-1)?'本章完成 · 返回选关':'下一关')
        }

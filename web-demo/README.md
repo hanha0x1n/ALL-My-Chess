@@ -47,7 +47,7 @@ ALL-my-chess/
 
 开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 系统设置 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v13.1 独立试玩服务
+### 启动 v13.2 独立试玩服务
 
 如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
@@ -91,7 +91,9 @@ node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
 
 第一个例子检查坐标。左上角编号为 0，右下角为 89。红炮位于第 7 行、第 1 列（从 0 开始），编号为 `7 × 9 + 1 = 64`。后两组覆盖创造规则、揭棋、战术、账号和排位。失败时先看断言中的 `actual` 和 `expected`，再用对应文件单独复测。
 
-首页「残局闯关」包含 40 道连将题与 15 道开放题。棋题在 src/endgames.ts，限步搜索在 src/endgameSolver.ts，页面在 src/components/EndgameChallenge.vue。运行 `npm test` 会逐题遍历黑方应手。用 `node tests/endgameFlow.cjs dist-v121 "$env:TEMP\chess-endgame" --all` 可在浏览器依次通关。省略 --all 则只测关键流程。
+首页「残局闯关」包含 100 道连将题与 50 道开放题。optimal 是验题用的最短红方胜步，limit 是向上取整后的 1.5 倍上限，unlock 是 5 至 20 次的失败门槛。题号排序和存档 ID 分离，旧题不清档。棋题在 src/endgames.ts，限步搜索在 src/endgameSolver.ts，页面在 src/components/EndgameChallenge.vue。运行 `npm test` 会逐题遍历黑方应手。用 `node tests/endgameFlow.cjs dist-v121 "$env:TEMP\chess-endgame" --all` 可在浏览器依次通关。省略 --all 则只测关键流程。
+
+绝杀语音由 tactics.ts 识别并按优先级选一个，matchAudio.ts 统一播放。困毙也触发通用绝杀。新增只有语音的杀法时无需添加视频。沙盘使用通用绝杀，静态预览和复盘模拟不播放绝杀。
 
 浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v121` 后，可运行 `node tests/platformFlow.cjs dist-v121 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
 

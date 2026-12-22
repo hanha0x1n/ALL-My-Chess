@@ -21,7 +21,7 @@ import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
-import { words, type Feedback } from './tactics'
+import { words, isMate, type Feedback } from './tactics'
 import { setMusic, announceStep, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
@@ -142,7 +142,7 @@ function silence() {
 function announce(history:Game[], at:number, simulated=false) {
   silence()
   const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
-  if (!result?.main || history[at]?.end==='checkmate') return
+  if (!result?.main || isMate(history[at])) return
   notice.value=result
   noticeTimer=window.setTimeout(hideNotice,1350)
 }
@@ -425,7 +425,7 @@ watch(()=>active.value && botTurn.value && !waiting.value && foreground.value
     if(next.end){trial.value=undefined;show()}
     if(!trial.value){
       announce(live.value.history,live.value.history.length-1)
-      if(next.end==='checkmate') playing.value=true
+      if(isMate(next)) playing.value=true
       else if(next.end) nextTick(finish)
     }
     tick()
@@ -573,7 +573,7 @@ function handlePoint(at: number) {
   completeTurn(clock.value,now.value)
   if(game.value.end)pause(clock.value,now.value)
   save()
-  if (game.value.end === 'checkmate') playing.value = true
+  if (isMate(game.value)) playing.value = true
   else if (game.value.end) nextTick(finish)
 }
 function handleUndo() {

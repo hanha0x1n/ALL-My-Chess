@@ -7,11 +7,18 @@ import {legalMoves,move,type Game} from '../src/game.ts'
 
 test('关卡编号、局面唯一，两章各自按最短胜步排序',()=>{
   const all=Object.values(levels).flat()
-  assert.ok(levels.chain.length>=40&&levels.open.length>=15)
+  assert.ok(levels.chain.length===100&&levels.open.length===50)
   assert.equal(new Set(all.map(l=>l.id)).size,all.length)
   assert.equal(new Set(all.map(l=>l.fen)).size,all.length)
+  const canonical=all.map(l=>{
+    const pieces=initial(l).pieces
+    return [true,false].map(flip=>pieces.map(p=>p.side+p.kind+(flip?p.at+8-2*(p.at%9):p.at)).sort().join()).sort()[0]
+  })
+  assert.equal(new Set(canonical).size,all.length,'题目不可左右镜像重复')
+  assert.equal(new Set(all.map(l=>l.name)).size,all.length)
   for(const list of Object.values(levels))list.forEach((l,i)=>{
-    assert.equal(l.id,l.track+'-'+String(i+1).padStart(2,'0'))
+    assert.equal(l.limit,Math.ceil(l.optimal*1.5))
+    assert.ok(l.unlock>=5&&l.unlock<=20)
     assert.ok(!i||l.limit>=list[i-1]!.limit)
   })
 })
@@ -24,8 +31,8 @@ for(const l of Object.values(levels).flat()){
     if(chain){
       const black:Game={...start,turn:'black'}
       assert.ok(legalMoves(black).some(s=>move(black,s.from,s.to)?.end==='checkmate'))
-    }else assert.equal(solver(true)(start,l.limit).length,0)
-    assert.equal(solve(start,l.limit,true)[0]?.distance,l.limit)
+    }else assert.equal(solver(true)(start,l.optimal).length,0)
+    assert.equal(solve(start,l.optimal,true)[0]?.distance,l.optimal)
     function verify(g:Game,left:number){
       const choices=solve(g,left,true)
       assert.ok(choices.length>0)
@@ -42,12 +49,24 @@ for(const l of Object.values(levels).flat()){
         }
       }
     }
-    verify(start,l.limit)
+    verify(start,l.optimal)
   })
 }
 test('开放型允许不同首着，偏离胜法后不套用初始答案',()=>{
-  assert.ok(solver(false)(initial(levels.open[4]!),3,true).length>1)
+  assert.ok(solver(false)(initial(levels.open.find(l=>l.id==="open-05")!),3,true).length>1)
   const b=move(initial(levels.open[0]!),12,11)!
   const r=plan(b,1,false)!
   assert.equal(plan(move(b,r.from,r.to)!,1,false),undefined)
+})
+
+test('开放型可以多走一步，恰好在上限取胜仍有效',()=>{
+  const l=levels.open.find(l=>l.id==='open-17')!
+  assert.equal(l.optimal,2)
+  assert.equal(l.limit,3)
+  let g=move(initial(l),14,5)!
+  for(const [left,from,to] of [[2,4,5],[2,31,12],[1,5,14],[1,24,15]] as const){
+    assert.deepEqual(plan(g,left,false),{from,to})
+    g=move(g,from,to)!
+  }
+  assert.equal(g.winner,'red')
 })

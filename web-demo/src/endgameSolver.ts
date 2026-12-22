@@ -44,15 +44,47 @@ export function solver(chain:boolean){
   return solve
 }
 
-// 正解时黑方坚持最久。走错时优先立即取胜，其次找能破解限步胜法的应手。
+// 实战先找最短胜法，逐层加深。能证明红方存在一条胜路或黑方存在一种反驳时，
+// 当前分支就可以结束。相同盘面复用已证明的胜步上界和无解深度。
 export function plan(g:Game,left:number,chain:boolean):Step|undefined{
-  const solve=solver(chain)
-  if(g.turn==='red')return solve(g,left)[0]?.step
-  const moves=legalMoves(g).map(step=>({step,next:move(g,step.from,step.to)!}))
-  const win=moves.find(m=>m.next.winner==='black')
+  if(g.end||left<1)return
+  const bounds=new Map<string,{win:number;loss:number}>()
+  const key=(p:Game)=>(p.mustVary??'')+'|'+positionKey(p)
+  function choices(p:Game){
+    const moves=legalMoves(p)
+    return p.turn==='red'&&chain?moves.filter(s=>inCheck(simulate(p,s.from,s.to)!.pieces,'black')):moves
+  }
+  function forced(p:Game,n:number):boolean{
+    if(p.end)return p.winner==='red'&&(!chain||p.end==='checkmate')
+    if(n<=0)return false
+    const k=key(p)
+    const known=bounds.get(k)??{win:Infinity,loss:0}
+    if(n>=known.win)return true
+    if(n<=known.loss)return false
+    const red=p.turn==='red'
+    const result=choices(p).some(s=>forced(move(p,s.from,s.to)!,red?n-1:n)===red)===red
+    if(result)known.win=Math.min(known.win,n)
+    else known.loss=Math.max(known.loss,n)
+    bounds.set(k,known)
+    return result
+  }
+
+  let options=choices(g).map(step=>({step,next:move(g,step.from,step.to)!}))
+  if(g.turn==='red'){
+    for(let n=1;n<=left;n++){
+      const win=options.find(o=>forced(o.next,n-1))
+      if(win)return win.step
+    }
+    return
+  }
+  const win=options.find(o=>o.next.winner==='black')
   if(win)return win.step
-  const forced=solve(g,left)[0]
-  if(forced)return forced.step
-  return moves.sort((a,b)=>Number(!!b.next.checked)-Number(!!a.next.checked)||
-    a.next.pieces.length-b.next.pieces.length).find(m=>!solve(m.next,left).length)?.step
+  // 黑方逐轮排除会提前落败的走法，最后一个幸存应手无需再搜。
+  options.sort((a,b)=>Number(!!b.next.checked)-Number(!!a.next.checked)||a.next.pieces.length-b.next.pieces.length)
+  for(let n=1;n<=left&&options.length>1;n++){
+    const safe=options.filter(o=>!forced(o.next,n))
+    if(!safe.length)break
+    options=safe
+  }
+  return options[0]?.step
 }

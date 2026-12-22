@@ -43,6 +43,15 @@ function ray(pieces: Piece[], from:number, dx:number, dy:number) {
   }).sort((a,b)=>Math.abs(a.at-from)-Math.abs(b.at-from))
 }
 
+// 困毙也播放绝杀。只有将死才按将军子识别现有杀法，其他胜负不进入此流程。
+export const isMate=(g?:Game)=>g?.end==='checkmate'||g?.end==='stalemate'
+// 杀法可以只有语音。动画与片段独立，避免用没有视频的语音编号拼出无效地址。
+const videos=new Set<Finish>(['stagger','battery','horse','corner','double','face'])
+export function mateScene(g:Game,view?:'live'|'review'|'trial'|'preview'):Finish[]|undefined{
+  if(view==='preview'||!isMate(g))return
+  return view==='trial'?[]:findFinishes(g).filter(id=>videos.has(id))
+}
+
 // 只在引擎已确认将死后命名。移去配合子再试逃将，避免把远处的闲子算作杀法。
 export function findFinishes(g:Game): Finish[] {
   if (g.end!=='checkmate' || !g.winner) return []
@@ -179,7 +188,7 @@ export function analyse(before:Game, g:Game, ply:number, previous?:Game):Feedbac
     if (openingPiece.kind==='pawn' && [56,60].includes(step.from) && step.to===step.from-9) hits.add('fairy')
   }
   const mates=findFinishes(g)
-  if (g.end==='checkmate') {
+  if (isMate(g)) {
     for (const id of mates) hits.add(id)
     if (!mates.length) hits.add('mate')
   } else if (!finished(g)) {

@@ -28,7 +28,7 @@ const idx=ref(-1)
 const level=computed(()=>list.value[idx.value])
 const serial=(n:number)=>String(n+1).padStart(2,'0')
 const key=localKey('xiangqi.endgames.v1')
-const unlock=3
+const unlock=computed(()=>level.value?.unlock??5)
 const progress=ref<Record<string,{won:boolean;fails:number}>>({})
 const storageError=ref(false)
 try{
@@ -41,8 +41,8 @@ try{
 }catch{storageError.value=true}
 const cleared=(l:Level)=>!!progress.value[l.id]?.won
 const completed=computed(()=>list.value.filter(cleared).length)
-const unlocked=(i:number)=>i===0||cleared(list.value[i-1]!)
-const remaining=computed(()=>Math.max(0,unlock-(progress.value[level.value?.id??'']?.fails??0)))
+const unlocked=(i:number)=>i===0||cleared(list.value[i]!)||cleared(list.value[i-1]!)
+const remaining=computed(()=>Math.max(0,unlock.value-(progress.value[level.value?.id??'']?.fails??0)))
 function browse(k:Track){
   track.value=k
   const next=list.value.findIndex(l=>!cleared(l))
@@ -153,7 +153,7 @@ async function hint(answer=false){
   finally{if(job===task)busy.value=false}
 }
 function answer(){
-  if(remaining.value){message.value='本关失败 '+unlock+' 次后开放，还差 '+remaining.value+' 次';return}
+  if(remaining.value){message.value='本关失败 '+unlock.value+' 次后开放，还差 '+remaining.value+' 次';return}
   if(!chain.value){enter(idx.value,true);return}
   if(result.value){message.value='当前走棋错误，请重来';return}
   void hint(true)
@@ -248,7 +248,7 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
   <div class="levels">
     <button v-for="(l,i) in visible" :key="l.id" :disabled="!unlocked(start+i)" :class="{ready:unlocked(start+i)&&!cleared(l)}" @click="enter(start+i)">
       <strong>{{serial(start+i)}}</strong>
-      <span>{{l.name}}<small>红方 {{l.limit}} 步 · {{cleared(l)?'已通过':unlocked(start+i)?'挑战':'未解锁'}}</small></span>
+      <span>{{l.name}}<small>限 {{l.limit}} 步 · {{cleared(l)?'已通过':unlocked(start+i)?'挑战':'未解锁'}}</small></span>
     </button>
   </div>
   <div class="line"><button :disabled="page===0" @click="page--">‹ 上一页</button><span>第 {{page+1}} / {{pages}} 页</span><button :disabled="page+1===pages" @click="page++">下一页 ›</button></div>
@@ -263,11 +263,11 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
   </div>
   <section class="paper panel">
     <div class="line"><b>{{tracks[track]}}　/　第 {{serial(idx)}} 关</b><span>{{trial?'模拟 '+(trial.history.length-1)+' 手':'红方 '+used+' / '+level.limit+' 步'}}</span></div>
-    <h2>{{trial?'沙盘推演':level.name}}</h2>
+    <div class="line"><h2>{{trial?'沙盘推演':level.name}}</h2><small v-if="!trial">{{remaining?'答案还差 '+remaining+' 次失败解锁':'答案已解锁'}}</small></div>
     <div v-if="!trial" class="dots" aria-hidden="true"><i v-for="n in level.limit" :key="n" :class="{filled:n<=used}"></i></div>
     <div class="statusbox" role="status">
       <strong :class="{success:won&&!trial,fail:result&&!won&&!trial}">{{status}}</strong>
-      <p>{{message||(trial?'自由试走，不计入闯关步数':won?'已通过本关，可再次挑战':result?'可以悔棋再试，或重来':guided?'跟随提示逐步走棋':chain?'每步都要将军，抢在黑方之前绝杀':'限步取胜，可将死或困毙黑方')}}</p>
+      <p>{{message||(trial?'自由试走，不计入闯关步数':won?'已通过本关，可再次挑战':result?'可以悔棋再试，或重来':guided?'跟随提示逐步走棋':chain?'每步都要将军，限步内绝杀':'限步取胜，可将死或困毙黑方')}}</p>
     </div>
     <div v-if="trial" class="tools">
       <button :disabled="session.history.length<2" @click="takeBack">悔棋</button><button @click="simulate">重置</button><button class="primary" @click="leave">返回闯关</button>
@@ -293,7 +293,7 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
 .map{width:min(100%,580px);outline:1px solid #dac49c;outline-offset:-7px}
 h2{font:700 clamp(25px,4vw,35px)/1.24 var(--brush);letter-spacing:.06em}
 .line,.dots{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}
-.line button{background:transparent;font-size:14px;padding:7px}
+.line small{color:#516b62;font-size:12px}.line button{background:transparent;font-size:14px;padding:7px}
 .tabs,.levels,.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .tabs button[aria-pressed=true],.levels .ready{background:var(--ink);color:#fff8e1;border-color:var(--ink)}
 .levels button{justify-content:flex-start;padding:15px 10px;gap:11px;text-align:left}
