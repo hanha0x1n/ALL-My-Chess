@@ -15,6 +15,7 @@ import { drawWarning } from './rules/adjudication'
 import { waitForMove } from './pace'
 import AccountEntry from './components/AccountEntry.vue'
 import PlatformHub from './components/PlatformHub.vue'
+import {syncProgress,onProgressChange} from './challengeStore'
 import {account,localKey,changeItem,rememberResult} from './platform'
 import EndgameChallenge from './components/EndgameChallenge.vue'
 import HomeScreen from './components/HomeScreen.vue'
@@ -346,6 +347,9 @@ function reconcile() {
 }
 let interval: number
 onMounted(()=>{
+  void syncProgress()
+  window.addEventListener('online',syncProgress)
+  window.addEventListener('storage',onProgressChange)
   try{hub.value=sessionStorage.getItem('open-club')==='yes';sessionStorage.removeItem('open-club')}catch{/* 本机存储不可用时仍可选局 */}
   refreshVariant()
   try {
@@ -364,6 +368,8 @@ onMounted(()=>{
   window.addEventListener('chess-back',nativeBack)
 })
 onUnmounted(()=>{
+  window.removeEventListener('online',syncProgress)
+  window.removeEventListener('storage',onProgressChange)
   silence()
   setMusic(false)
   document.documentElement.classList.remove('jade')

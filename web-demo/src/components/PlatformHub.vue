@@ -1,6 +1,7 @@
 <!-- 棋友大厅独立于棋盘。登录和退出后重新加载，单机、草稿、房间席位和待同步项均按账号隔离。 -->
 <script setup lang="ts">
 import {ref,shallowRef,computed,onMounted,onUnmounted,watch} from 'vue'
+import {syncProgress,syncState} from '../challengeStore'
 import {account,api,mobile,signIn,clearLogin,entries,sync,changeItem,resolveConflict,managedKey,type Entry} from '../platform'
 import type {Hub,Archive} from '../platformTypes'
 import {rankText,matchRange} from '../ranking'
@@ -91,7 +92,8 @@ async function synchronize(){
       if(!was)nickname.value=state.value.profile.name
       if(was?.queued&&!state.value.queued&&state.value.ticket&&state.value.ticket.token!==was.ticket?.token){enter();return}
       await sync()
-      status.value='已与服务同步'
+      await syncProgress()
+      status.value=syncState.value==='已同步'?'已与服务同步':'闯关进度'+syncState.value
     }catch(e){online.value=false;throw e}
     finally{refresh()}
     if(pending.value)status.value='仍有资料待处理'

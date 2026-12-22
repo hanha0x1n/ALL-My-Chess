@@ -142,7 +142,7 @@ async function run(){
          }
          await win()
          await page.locator('.ending').waitFor({state:'attached'})
-         if(g.end==='stalemate')assert.ok(await page.evaluate(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav')))
+         if(g.end==='stalemate')await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav'))
          console.log('PASS',level.id,level.name)
          await click(level===levels[key].at(-1)?'本章完成 · 返回选关':'下一关')
        }

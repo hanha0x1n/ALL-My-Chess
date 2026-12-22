@@ -3,7 +3,7 @@ import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {move,start,type Game} from '../src/game.ts'
 import {begin,advance,blank,creationDefaults} from '../src/variant.ts'
-import {announceStep,stopVoice} from '../src/matchAudio.ts'
+import {announceStep,playFinishName,stopVoice} from '../src/matchAudio.ts'
 import {finishSamples} from './feedbackCases.ts'
 import {opposite} from '../src/rules/movement.ts'
 import {isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
@@ -20,14 +20,15 @@ Object.defineProperty(globalThis,'Audio',{value:class{
 afterEach(stopVoice)
 function cues(line:Game[],trial=false,voice=true){
   clips.length=0
-  announceStep(line,line.length-1,{voice,sound:false},undefined,trial)
+  const info=announceStep(line,line.length-1,{voice,sound:false},undefined,trial)
+  if(info?.mates[0])playFinishName(info.mates[0])
   stopVoice()
   return [...clips]
 }
 function verify(line:Game[]){
   const g=line.at(-1)!
   assert.equal(g.end,'stalemate')
-  assert.deepEqual(cues(line),['/voice/stalemate.wav'])
+  assert.deepEqual(cues(line),['/voice/mate.wav','/voice/stalemate.wav'])
   assert.deepEqual(cues(line,true),['/voice/mate.wav'])
   assert.deepEqual(cues(line,false,false),[])
   for(const mode of ['live','review'] as const)assert.deepEqual(mateScene(g,mode),['stalemate'])
@@ -51,7 +52,7 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
     const after=move(start,from,to)!
     const id=sample.expected[0]!
     assert.equal(words[id],sample.name)
-    assert.deepEqual(cues([start,after]),['/voice/'+id+'.wav'])
+    assert.deepEqual(cues([start,after]),['/voice/mate.wav','/voice/'+id+'.wav'])
     assert.deepEqual(cues([start,after],true),['/voice/mate.wav'])
     assert.deepEqual(mateScene(after,'review'),[id])
     assert.deepEqual(mateScene(after,'live'),[id])
@@ -70,7 +71,7 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
         v.pieces=[...v.pieces,{...pawn,side:side('red'),at:map(exit)}]
       }
       const next=advance(v,play)!
-      assert.deepEqual(cues([v,next]),['/voice/'+id+'.wav'])
+      assert.deepEqual(cues([v,next]),['/voice/mate.wav','/voice/'+id+'.wav'])
     }
   }
 })
@@ -79,7 +80,7 @@ test('海底捞月看末手，压过已有视频的杀法',()=>{
   const before=setup({4:4,20:86,16:77,11:88},'black')
   const moon=move(before,88,87)!
   assert.deepEqual(findFinishes(moon),['moon','face'])
-  assert.deepEqual(cues([before,moon]),['/voice/moon.wav'])
+  assert.deepEqual(cues([before,moon]),['/voice/mate.wav','/voice/moon.wav'])
   assert.deepEqual(mateScene(moon,'live'),['moon'])
   const arrive=move(setup({4:4,20:86,16:77,11:78},'black'),78,87)!
   assert.equal(arrive.end,'checkmate')
@@ -137,11 +138,11 @@ test('闷杀必须无应手，铁门栓不需要边相，闲車不能把重炮�
   const battery=move(setup({4:3,20:85,0:72,9:82,10:74,19:76},'black'),74,83)!
   assert.equal(findFinishes(battery)[0],'battery')
 })
-test('夹车炮也可由車将军。边线钓鱼马与中路普通車杀分开',()=>{
+test('夹车炮也可由車将军。非指定马位只报普通绝杀',()=>{
   const reversed=move(setup({4:3,20:85,0:72,9:73,10:74},'black'),72,81)!
   assert.equal(findFinishes(reversed)[0],'clamp')
   const side=move(setup({4:3,20:86,0:73,1:70},'black'),73,82)!
-  assert.equal(findFinishes(side)[0],'fish')
+  assert.deepEqual(findFinishes(side),[])
   const center=move(setup({4:3,20:85,0:73,1:59},'black'),73,82)!
   assert.equal(center.end,'checkmate')
   assert.deepEqual(findFinishes(center),[])
@@ -170,7 +171,7 @@ test('正式重炮和前进回放可播专属视频，沙盘只有绝杀，预�
   const frames=[start()]
   for(let i=0;i<redMate.length;i+=2)frames.push(move(frames.at(-1)!,redMate[i]!,redMate[i+1]!)!)
   const g=frames.at(-1)!
-  assert.deepEqual(cues(frames),['/voice/battery.wav'])
+  assert.deepEqual(cues(frames),['/voice/mate.wav','/voice/battery.wav'])
   assert.deepEqual(cues(frames,true),['/voice/mate.wav'])
   assert.ok(!cues(frames,false,false).includes('/voice/battery.wav'))
   assert.equal(mateScene(g,'live')?.[0],'battery')
@@ -183,4 +184,20 @@ test('正式重炮和前进回放可播专属视频，沙盘只有绝杀，预�
     assert.equal(mateScene(other,'live'),undefined)
     assert.ok(!cues([...frames.slice(0,-1),other]).some(c=>/mate|battery/.test(c)))
   }
+})
+
+test('杀法只在第二段播一次，取消后不串到下一局',()=>{
+  const g=setup({4:3,20:85,0:73,1:69},'black')
+  const line=[g,move(g,73,82)!]
+  clips.length=0
+  announceStep(line,1,{voice:true,sound:false})
+  assert.deepEqual(clips,['/voice/mate.wav'])
+  playFinishName('fish')
+  playFinishName('fish')
+  assert.deepEqual(clips,['/voice/mate.wav','/voice/fish.wav'])
+  clips.length=0
+  announceStep(line,1,{voice:true,sound:false})
+  stopVoice()
+  playFinishName('fish')
+  assert.deepEqual(clips,['/voice/mate.wav'])
 })

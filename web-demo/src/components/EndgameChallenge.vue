@@ -1,6 +1,6 @@
 <!-- 独立闯关，不占用普通对局续局、历史和排位。棋盘、落子、语音与沙盘共用正式实现。 -->
 <script setup lang="ts">
-import {computed,ref,shallowRef,onMounted,onBeforeUnmount} from 'vue'
+import {computed,watch,ref,shallowRef,onMounted,onBeforeUnmount} from 'vue'
 import ChessBoard from './ChessBoard.vue'
 import {levels,initial,type Level,type Track} from '../endgames'
 import {move,endings,labels,type Game} from '../game'
@@ -9,7 +9,8 @@ import {moveHints} from '../boardView'
 import {notation} from '../notation'
 import type {Step} from '../rules/movement'
 import type {Settings} from '../localMatch'
-import {localKey} from '../platform'
+import {account} from '../platform'
+import {progress,storageError,syncState,canImport,importGuest,syncProgress,recordProgress} from '../challengeStore'
 import {useMoveNotice} from '../useMoveNotice'
 import {stopVoice,voiceFor} from '../matchAudio'
 import {playPiece} from '../pieceSound'
@@ -28,18 +29,7 @@ const visible=computed(()=>list.value.slice(start.value,start.value+size))
 const idx=ref(-1)
 const level=computed(()=>list.value[idx.value])
 const serial=(n:number)=>String(n+1).padStart(2,'0')
-const key=localKey('xiangqi.endgames.v1')
 const unlock=computed(()=>level.value?.unlock??5)
-const progress=ref<Record<string,{won:boolean;fails:number}>>({})
-const storageError=ref(false)
-try{
-  const saved=JSON.parse(localStorage.getItem(key)??'{}')
-  for(const l of Object.values(levels).flat()){
-    const item=saved?.[l.id]
-    if(item&&Number.isSafeInteger(item.fails)&&item.fails>=0)
-      progress.value[l.id]={won:item.won===true,fails:item.fails}
-  }
-}catch{storageError.value=true}
 const cleared=(l:Level)=>!!progress.value[l.id]?.won
 const completed=computed(()=>list.value.filter(cleared).length)
 const unlocked=(i:number)=>i===0||cleared(list.value[i]!)||cleared(list.value[i-1]!)
@@ -50,15 +40,8 @@ function browse(k:Track){
   page.value=next<0?0:Math.floor(next/size)
 }
 browse('chain')
-function record(won:boolean){
-  const id=level.value!.id
-  const item=progress.value[id]??{won:false,fails:0}
-  if(won)item.won=true
-  else item.fails++
-  progress.value[id]={...item}
-  try{localStorage.setItem(key,JSON.stringify(progress.value));storageError.value=false}
-  catch{storageError.value=true}
-}
+void syncProgress()
+watch(completed,()=>{if(idx.value<0)browse(track.value)})
 
 const game=ref<Session>()
 const trial=ref<Session>()
@@ -112,7 +95,7 @@ function finish(win:boolean,text:string){
   result.value=text
   won.value=win
   guided.value=false
-  record(win)
+  recordProgress(level.value!.id,win)
 }
 
 // 关卡限步搜索和普通提示分开。走偏后仍能用皮卡鱼找当前局面的着法。
@@ -255,7 +238,12 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
     </button>
   </div>
   <div class="line"><button :disabled="page===0" @click="page--">‹ 上一页</button><span>第 {{page+1}} / {{pages}} 页</span><button :disabled="page+1===pages" @click="page++">下一页 ›</button></div>
-  <p class="note">{{storageError?'进度无法保存，请检查本机存储':'两类关卡分别解锁 · 已通过的关卡可重复挑战'}}</p>
+  <div class="line profile">
+    <small role="status">{{account?.profile.login??'游客'}} · {{syncState}}</small>
+    <button v-if="account" :disabled="syncState==='同步中…'" @click="syncProgress">同步</button>
+  </div>
+  <button v-if="canImport" @click="importGuest">导入本机游客进度</button>
+  <p v-if="storageError" class="note">请检查本机存储，进度未写入本机</p>
 </section>
 <div v-else class="puzzle" :class="{simulation:trial}">
   <div class="playfield">
@@ -286,7 +274,7 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
         <button @click="leave">退出</button>
       </div>
       <button v-if="won" class="primary next" @click="idx+1<list.length?enter(idx+1):leave()">{{idx+1<list.length?'下一关':'本章完成 · 返回选关'}}</button>
-      <p v-else-if="storageError" class="note">进度未保存，请检查本机存储</p>
+      <p v-else-if="storageError" class="note">请检查本机存储，进度未写入本机</p>
     </template>
   </section>
 </div>
@@ -297,7 +285,7 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
 .map{width:min(100%,580px);outline:1px solid #dac49c;outline-offset:-7px}
 h2{font:700 clamp(25px,4vw,35px)/1.24 var(--brush);letter-spacing:.06em}
 .line,.dots{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px}
-.line small{color:#516b62;font-size:12px}.line button{background:transparent;font-size:14px;padding:7px}
+.profile small{overflow-wrap:anywhere}.line small{color:#516b62;font-size:12px}.line button{background:transparent;font-size:14px;padding:7px}
 .tabs,.levels,.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .tabs button[aria-pressed=true],.levels .ready{background:var(--ink);color:#fff8e1;border-color:var(--ink)}
 .levels button{justify-content:flex-start;padding:15px 10px;gap:11px;text-align:left}

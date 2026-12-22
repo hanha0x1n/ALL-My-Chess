@@ -2,7 +2,7 @@
 import type { Game } from './game.ts'
 import type { Settings } from './localMatch.ts'
 import { playLanding } from './pieceSound.ts'
-import { analyse, isMate, voiceCue, words, type Cue } from './tactics.ts'
+import { analyse, isMate, voiceCue, words, type Cue, type Finish } from './tactics.ts'
 
 let speech: HTMLAudioElement | undefined
 let music: HTMLAudioElement | undefined
@@ -13,8 +13,17 @@ export function voiceFor(position:Game) {
   return currentVoice?.position===position ? currentVoice.finished : undefined
 }
 
+// 第一段动画结束才消费本次落子的杀法。跳过、退回或新落子均会取消旧播报。
+let pending:{position:Game;name:Finish}|undefined
 export function stopVoice() {
+  pending=undefined
   currentVoice?.stop()
+}
+export function playFinishName(name:Finish){
+  if(pending?.name===name)speak(pending.position,name)
+}
+export function cancelFinishName(){
+  pending=undefined
 }
 
 function speak(position:Game, cue?:Cue) {
@@ -62,7 +71,11 @@ export function announceStep(history:readonly Game[], at:number, prefs:Pick<Sett
   const cue=simulated&&isMate(position)
     ? (prefs.voice?'mate':undefined)
     : voiceCue(result,prefs.voice)
-  speak(after,cue)
+  const name=result.mates[0]
+  if(!simulated&&name&&cue===name){
+    speak(after,'mate')
+    pending={position:after,name}
+  }else speak(after,cue)
   return result
 }
 

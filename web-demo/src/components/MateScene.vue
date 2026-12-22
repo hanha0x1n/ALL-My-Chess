@@ -12,13 +12,14 @@ export function handleMateBack(event: Event) {
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { hasVideo, words, type Finish } from '../tactics'
+import {playFinishName,cancelFinishName} from '../matchAudio'
 import Finale from './Finale.vue'
 
 import { travelMs } from '../moveTiming'
 import type { Step } from '../rules/movement'
 const props=defineProps<{ matches:Finish[]; last?:Step }>()
 // 等最后一子落稳，再播绝杀。只有已识别的杀法才进入第二段，不影响已停止的对局时钟。
-const phase=ref<'landing'|'intro'|'film'>('landing')
+const phase=ref<'landing'|'intro'|'name'|'film'>('landing')
 const emit=defineEmits<{ done:[] }>()
 const choice=ref(0)
 const selected=computed(()=>props.matches[choice.value])
@@ -35,7 +36,12 @@ function finish() {
 }
 function afterIntro(){
   if(closed)return
-  if(!selected.value||!hasVideo(selected.value))return finish()
+  if(!selected.value)return finish()
+  playFinishName(selected.value)
+  if(!hasVideo(selected.value)){
+    phase.value='name'
+    return
+  }
   phase.value='film'
   arm()
   void nextTick(()=>surface.value?.focus({preventScroll:true}))
@@ -69,14 +75,15 @@ onMounted(()=>{
 onUnmounted(()=>{
   closed=true
   window.clearTimeout(timer)
-  if(activeSkip===finish)activeSkip=undefined
+  if(activeSkip===finish){activeSkip=undefined;cancelFinishName()}
   window.removeEventListener('keydown',handleMateBack,true)
 })
 </script>
 
 <template>
   <div class="ending">
-    <Finale v-if="phase==='intro'" :name="selected&&!hasVideo(selected)?words[selected]:undefined" @done="afterIntro" @skip="finish"/>
+    <Finale v-if="phase==='intro'" key="intro" @done="afterIntro" @skip="finish"/>
+    <Finale v-else-if="phase==='name' && selected" key="name" :name="words[selected]" @done="finish" @skip="finish"/>
     <button v-else-if="phase==='film' && selected" ref="surface" class="finale film" :aria-label="words[selected]+'，点击跳过'" @click="finish">
       <video v-if="!reduce && !failed" :key="selected" :src="'/finales/'+selected+'.mp4'" muted playsinline
         @loadeddata="play" @error="fallback" @ended="finish" />

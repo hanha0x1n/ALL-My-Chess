@@ -42,7 +42,7 @@ async function submit(){
 <section class="entry">
   <form @submit.prevent="submit">
     <h1><i class="stamp">弈</i>中国象棋</h1>
-    <p>登录后可参加排位、邀请棋友、同步历史对局。</p>
+    <p>登录后可参加排位、邀请棋友、同步历史对局和闯关进度。</p>
     <label>账号<input v-model.trim="login" autocomplete="username" required minlength="3" maxlength="24" placeholder="3 至 24 位字母、数字或下划线"></label>
     <label v-if="register">昵称<input v-model.trim="name" maxlength="16" placeholder="选填，默认使用账号"></label>
     <label>密码<input v-model="password" type="password" :autocomplete="register?'new-password':'current-password'" minlength="8" maxlength="128" required placeholder="至少 8 位"></label>

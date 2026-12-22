@@ -155,8 +155,9 @@ export function findFinishes(g:Game): Finish[] {
       if(!has(p,'horse'))continue
       const dx=Math.abs(col(p.at)-col(front)),dy=Math.abs(row(p.at)-row(front))
       if(dx===1&&dy===2&&!center)hits.add('tiger')
-      // 马与将帅恰在九宫对角时，沿用更具体的八角马。
-      if(dx===2&&dy===1&&!(cornerSquare(king.at)&&cornerSquare(p.at)))hits.add('fish')
+      // 钓鱼马只认对方第三排的两个指定点，底线马即使封住同一逃位也不算。
+      const fishPoint=home===0?p.at:89-p.at
+      if(dx===2&&dy===1&&(fishPoint===20||fishPoint===24))hits.add('fish')
     }
   }
   if (checks.length>=2) hits.add('double')
