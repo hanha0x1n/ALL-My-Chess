@@ -20,6 +20,7 @@ export type Analysis={
   depth?:number
   best?:Step
   line?:string[]
+  pv?:Step[]
 }
 export function boardOnly(g:Game):Game{
   if(!g.end||!['resign','step-time','game-time','agreement'].includes(g.end))return g
@@ -35,18 +36,20 @@ export function parseAnalysis(g:Game,bestmove:string,info:string):Analysis{
   const pv=info.split(' pv ')[1]?.trim().split(/\s+/)
   if(!depth||!score||!pv||pv[0]!==bestmove||/bound /.test(info))throw new MissingScore('没有完整的皮卡鱼评分')
   const line:string[]=[]
+  const steps:Step[]=[]
   let pos=g
-  for(const word of pv.slice(0,3)){
+  for(const word of pv.slice(0,8)){
     if(!/^[a-i]\d[a-i]\d$/.test(word))break
     const step=fromUci(word)
     const next=move(pos,step.from,step.to)
     if(!next)break
+    steps.push(step)
     line.push(notation(pos,step))
     pos=next
   }
   if(!line.length)throw new MissingScore('引擎建议不符合本局规则')
   return {kind:score[1]==='mate'?'mate':'cp',red:Number(score[2])*(g.turn==='red'?1:-1),
-    best:fromUci(bestmove),line,depth}
+    best:steps[0],line,depth,pv:steps}
 }
 export function scoreText(a?:Analysis){
   if(!a)return '…'
@@ -71,7 +74,7 @@ export function assess(side:Side,step:Step,prior?:Analysis,after?:Analysis){
   const label=same?'首选':missed?'错过杀机':exposed?'落入杀势':
     loss!==undefined&&loss>=200?'明显失分':loss!==undefined&&loss>=80?'值得回看':'其他走法'
   const key=!same&&(missed||exposed||(loss!==undefined?loss>=80:swing>.35))
-  return {label,key,loss:same?0:loss}
+  return {label,key,missed:!same&&missed,exposed:!same&&exposed,loss:same?0:loss}
 }
 
 // 先算当前手的前后两帧，再向后扫描全局。允许用户跳转，已完成的局面不重复搜索。
