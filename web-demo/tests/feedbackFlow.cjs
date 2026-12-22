@@ -7,7 +7,7 @@ const out=path.resolve(process.argv[3])
 const source=path.resolve(process.argv[2])
 const mate=[64,67,27,36,67,31,35,44,70,52,29,38,52,49]
 const errors=[]
-async function game(browser,url,touch) {
+async function game(browser,url,touch,trapOnly=false) {
   const page=await browser.newPage({viewport:touch?{width:390,height:844}:{width:1366,height:768},hasTouch:touch,isMobile:touch})
   const hit=loc=>touch?loc.tap():loc.click()
   const button=name=>page.getByRole('button',{name,exact:true})
@@ -37,6 +37,32 @@ async function game(browser,url,touch) {
   })
   await page.addInitScript(()=>sessionStorage.setItem('guest','yes'))
   await page.goto(url)
+  if(trapOnly){
+    // 用同一局面验证截图中的退炮。红兵换到炮架位以后，红炮可直接反吃。
+    for(const canTake of [false,true]){
+      const base='r1b1kabr1/4aR3/1cn2c3/p1p1p3p/6p2/1CPN5/P3P1n1P/4C1N2/R8/2BAKAB2 b'
+      const fen=canTake?base.replace('p1p1p3p','pPp1p3p').replace('1CPN5','1C1N5'):base
+      await page.evaluate(fen=>localStorage.setItem('xiangqi.local.v3',JSON.stringify({
+        version:3,steps:[],flipped:false,clock:{fen,untimed:true,preset:0,startBlack:true,spent:[],elapsed:0,since:null}
+      })),fen)
+      await page.reload()
+      await click('继续对局')
+      for(const trial of [true,false]){
+        if(trial)await click('沙盘')
+        await page.evaluate(()=>{window.sounds=[];window.requests=[]})
+        await step([19,10])
+        if(!canTake){
+          await page.waitForFunction(()=>window.sounds.includes('/voice/trap.wav'))
+          assert.equal(await page.locator('.call').textContent(),'打死車')
+          await shot(trial?'trap24-sandbox':'trap24')
+        }else await page.waitForTimeout(450)
+        assert.deepEqual(await page.evaluate(()=>window.requests.filter(x=>x.includes('/voice/'))),canTake?[]:['/voice/trap.wav'])
+        if(trial)await click('返回实战')
+      }
+    }
+    console.log('OK 第 24 手黑炮退一，实战与沙盘单播打死車，能反吃时不播')
+    return page.close()
+  }
   await click('设置')
   const change=name=>hit(page.getByRole('switch',{name}))
   await click('青瓷竹影')
@@ -228,7 +254,10 @@ async function run(){
   let browser,dev
   try {
     browser=await chromium.launch({channel:'msedge',headless:true})
-    if(!process.argv.includes('--only-cases')) for (const touch of [false,true]) await game(browser,url,touch)
+    if(!process.argv.includes('--only-cases')) for (const touch of [false,true]){
+      await game(browser,url,touch,true)
+      if(!process.argv.includes('--trap-only'))await game(browser,url,touch)
+    }
     if(process.argv.includes('--cases')){
       dev=await createServer({cacheDir:'node_modules/.vite-feedback',server:{host:'127.0.0.1',port:0,open:false}})
       await dev.listen()

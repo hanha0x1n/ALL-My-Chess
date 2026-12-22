@@ -54,7 +54,12 @@ async function main(){
   await click(a,'菜单');await click(a,'认输');await click(a,'确认认输')
   for(const p of [a,b]){
     await btn(p,'本局回放').waitFor()
-    await p.locator('.settlement').filter({hasText:p===a?'免扣':'胜局 +3'}).waitFor()
+    const score=p.locator('.settlement').filter({hasText:p===a?'免扣':'胜局 +3'})
+    await score.waitFor()
+    const detail=await score.innerText()
+    await click(p,'复盘');await p.getByText(/皮卡鱼 · 分析完成/).waitFor()
+    await click(p,'走前');await click(p,'沙盘');await click(p,'返回复盘');await click(p,'退出复盘')
+    assert.equal(await score.innerText(),detail)
     await click(p,'菜单');await click(p,'暂回首页');await click(p,'棋友大厅')
   }
   await title(a,/黑铁Ⅳ 0 星/)
@@ -73,10 +78,15 @@ async function main(){
   await click(a,'准备');await click(b,'准备')
   await title(a,'好友对局');await title(b,'好友对局')
   await click(b,'菜单');await click(b,'认输');await click(b,'确认认输')
+  await click(a,'复盘');await a.getByText(/皮卡鱼 · 分析完成/).waitFor()
+  await click(a,'沙盘');await click(a,'返回复盘');await click(a,'退出复盘')
   await btn(a,'本局回放').waitFor();await click(a,'菜单');await click(a,'暂回首页')
   await click(a,'棋友大厅');await title(a,/黑铁Ⅳ 0 星/);await click(a,'历史对局')
   await a.locator('button.record').filter({hasText:'排位'}).first().click()
-  await click(a,'上一步');await click(a,'下一步');await click(a,'收藏')
+  await click(a,'复盘');await a.getByText(/皮卡鱼 · 分析完成/).waitFor()
+  await click(a,'退出复盘')
+  console.log('OK 排位红黑两端、结算不重复、普通好友房零手、排位历史复盘')
+  await click(a,'从头回放');await click(a,'上一步');await click(a,'下一步');await click(a,'收藏')
   const mark=async(p,n)=>{await p.locator('textarea').fill(n);await click(p,'保存批注')}
   const sync=async p=>{await p.getByRole('button',{name:/^同步/}).click();await p.getByRole('status').first().waitFor()}
   await mark(a,'开局观察');await sync(a);await shot(a,'replay')
@@ -122,7 +132,8 @@ async function main(){
   assert.ok(!(await c.locator('body').innerText()).includes('没有可读取的局面'))
   await click(c,'返回');await c.context().setOffline(true);await click(c,'棋友大厅');await click(c,'历史对局')
   await c.locator('button.record').filter({hasText:'本机双人'}).first().click()
-  await click(c,'上一步')
+  assert.equal(await btn(c,'复盘').count(),0)
+  await click(c,'从头回放');await click(c,'上一步')
   console.log('OK 游客与登录记录隔离，主题、摆棋、创造方案、单机终局跨端同步，离线回放')
   assert.deepEqual(errors,[])
  }catch(e){

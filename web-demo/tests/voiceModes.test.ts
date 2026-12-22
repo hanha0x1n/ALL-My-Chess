@@ -7,7 +7,7 @@ import {announceStep} from '../src/matchAudio.ts'
 import {sandbox,choose,undo} from '../src/session.ts'
 import {advance,begin,blank,variantReplay,type Play} from '../src/variant.ts'
 import {framesFor,samples} from './feedbackCases.ts'
-import type {Cue} from '../src/tactics.ts'
+import {finishes,type Cue} from '../src/tactics.ts'
 import {setup} from './positions.ts'
 import {toFen} from '../src/positionCode.ts'
 
@@ -46,6 +46,21 @@ for(const creative of [false,true])test((creative?'创造规则':'普通规则')
     const line=creative?history:normal
     verify(line,sample.expected,undefined,sample.name)
     verify(line.slice(-2),sample.expected,line.at(-3),sample.name+' · 沙盘首手')
+  }
+})
+
+test('双車错排在所有杀法之前，沙盘只播通用绝杀，实战保留杀法',()=>{
+  assert.equal(finishes[0],'stagger')
+  for(const name of ['双車错兼对面笑','红方重炮']){
+    const sample=samples.find(s=>s.name===name)!
+    const line=framesFor(sample)
+    played.length=0
+    announceStep(line,line.length-1,{voice:true,sound:false},undefined,true)
+    assert.deepEqual(played,['/voice/mate.wav'])
+    played.length=0
+    announceStep(line,line.length-1,{voice:false,sound:false},undefined,true)
+    assert.deepEqual(played,[])
+    verify(line,sample.expected)
   }
 })
 

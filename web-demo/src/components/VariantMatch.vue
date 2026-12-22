@@ -238,7 +238,7 @@ function silence(){
 }
 function sound(line:Variant[],at:number,simulated=false){
   silence()
-  const result=announceStep(line,at,props.prefs,simulated?prior:undefined)
+  const result=announceStep(line,at,props.prefs,simulated?prior:undefined,simulated)
   if(!result?.main||line[at]?.end==='checkmate')return
   feedback.value=result
   cueTimer=window.setTimeout(()=>feedback.value=undefined,1350)
