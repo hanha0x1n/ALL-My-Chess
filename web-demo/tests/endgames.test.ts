@@ -1,0 +1,53 @@
+// 每次改题都用正式棋规复核，不依赖黑方恰好走入某条主线。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {levels,initial} from '../src/endgames.ts'
+import {solver,plan} from '../src/endgameSolver.ts'
+import {legalMoves,move,type Game} from '../src/game.ts'
+
+test('关卡编号、局面唯一，两章各自按最短胜步排序',()=>{
+  const all=Object.values(levels).flat()
+  assert.ok(levels.chain.length>=40&&levels.open.length>=15)
+  assert.equal(new Set(all.map(l=>l.id)).size,all.length)
+  assert.equal(new Set(all.map(l=>l.fen)).size,all.length)
+  for(const list of Object.values(levels))list.forEach((l,i)=>{
+    assert.equal(l.id,l.track+'-'+String(i+1).padStart(2,'0'))
+    assert.ok(!i||l.limit>=list[i-1]!.limit)
+  })
+})
+for(const l of Object.values(levels).flat()){
+  test(l.id+' '+l.name+' · 红先限步必胜',()=>{
+    const start=initial(l),chain=l.track==='chain'
+    const solve=solver(chain)
+    assert.equal(start.turn,'red')
+    assert.ok(!start.checked&&!start.end)
+    if(chain){
+      const black:Game={...start,turn:'black'}
+      assert.ok(legalMoves(black).some(s=>move(black,s.from,s.to)?.end==='checkmate'))
+    }else assert.equal(solver(true)(start,l.limit).length,0)
+    assert.equal(solve(start,l.limit,true)[0]?.distance,l.limit)
+    function verify(g:Game,left:number){
+      const choices=solve(g,left,true)
+      assert.ok(choices.length>0)
+      if(chain)assert.equal(choices.length,1)
+      for(const {step} of choices){
+        const b=move(g,step.from,step.to)!
+        if(chain)assert.ok(b.checked)
+        if(b.end){assert.equal(b.winner,'red');continue}
+        assert.ok(left>1)
+        for(const reply of legalMoves(b)){
+          const r=move(b,reply.from,reply.to)!
+          if(r.end)assert.equal(r.winner,'red')
+          else verify(r,left-1)
+        }
+      }
+    }
+    verify(start,l.limit)
+  })
+}
+test('开放型允许不同首着，偏离胜法后不套用初始答案',()=>{
+  assert.ok(solver(false)(initial(levels.open[4]!),3,true).length>1)
+  const b=move(initial(levels.open[0]!),12,11)!
+  const r=plan(b,1,false)!
+  assert.equal(plan(move(b,r.from,r.to)!,1,false),undefined)
+})

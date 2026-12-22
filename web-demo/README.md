@@ -45,9 +45,9 @@ ALL-my-chess/
 | 检查构建产物 | 先运行 `npm.cmd run build`，再运行 `npm.cmd run preview` | 仅在内存中，关闭预览后清空 |
 | 持久保存测试账号，联调管理台 | 按下方步骤运行 `npm.cmd run rooms` | 默认使用 `.platform/chess.sqlite` |
 
-开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
+开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 系统设置 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v12.2 独立试玩服务
+### 启动 v13.1 独立试玩服务
 
 如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
@@ -91,6 +91,8 @@ node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
 
 第一个例子检查坐标。左上角编号为 0，右下角为 89。红炮位于第 7 行、第 1 列（从 0 开始），编号为 `7 × 9 + 1 = 64`。后两组覆盖创造规则、揭棋、战术、账号和排位。失败时先看断言中的 `actual` 和 `expected`，再用对应文件单独复测。
 
+首页「残局闯关」包含 40 道连将题与 15 道开放题。棋题在 src/endgames.ts，限步搜索在 src/endgameSolver.ts，页面在 src/components/EndgameChallenge.vue。运行 `npm test` 会逐题遍历黑方应手。用 `node tests/endgameFlow.cjs dist-v121 "$env:TEMP\chess-endgame" --all` 可在浏览器依次通关。省略 --all 则只测关键流程。
+
 浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v121` 后，可运行 `node tests/platformFlow.cjs dist-v121 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
 
 ### 普通对局复盘
@@ -115,7 +117,7 @@ if ($LASTEXITCODE) { throw '网页构建或同步失败' }
 .\android\gradlew.bat -p android :app:assembleDebug
 ```
 
-`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v12.2 的应用 ID 为 `com.allmychess.demo`，版本编号为 `50`。
+`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v13.1 的应用 ID 为 `com.allmychess.demo`，版本编号为 `51`。
 
 安装后先断网，以游客身份完成一局并查看「本局回放」。再联网，用测试账号验证登录、跨端匹配和历史对局。记录手机型号、系统版本和实际结果。
 

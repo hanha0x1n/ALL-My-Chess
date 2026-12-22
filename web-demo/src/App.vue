@@ -16,6 +16,7 @@ import { waitForMove } from './pace'
 import AccountEntry from './components/AccountEntry.vue'
 import PlatformHub from './components/PlatformHub.vue'
 import {account,localKey,changeItem,rememberResult} from './platform'
+import EndgameChallenge from './components/EndgameChallenge.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
@@ -60,6 +61,12 @@ const targets = computed(() => selected.value === null ? undefined : moveHints(g
 // 一个活动对局对应一个时钟。只有正式着法入档，沙盘与回放不改变计时基准。
 const friends = ref(false)
 const hub=ref(false)
+const challenge=ref(false)
+const menuHome=ref<InstanceType<typeof HomeScreen>>()
+function openLocal(){
+  show()
+  menuHome.value?.openLocal()
+}
 const entry=ref(!account)
 try{if(sessionStorage.getItem('guest'))entry.value=false}catch{/* 未授权存储 */}
 function enterGuest(){
@@ -597,7 +604,8 @@ function returnToBoard() {
   <VariantMatch v-else-if="variant" :launch="variant" :prefs="prefs" :saved="savedVariant" @back="refreshVariant"/>
   <FriendLobby v-else-if="friends" :initial="roomOptions" :prefs="prefs" @back="friends=false;refreshVariant()" />
   <PlatformHub :prefs="prefs" v-else-if="hub" @login="entry=true" @back="hub=false" @enter="hub=false;invite()" @prefs="prefs=readSettings($event)"/>
-  <HomeScreen @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
+  <EndgameChallenge v-else-if="challenge" :prefs="prefs" @close="challenge=false"/>
+  <HomeScreen ref="menuHome" @challenge="challenge=true" @platform="hub=true" v-else-if="!active"  :timed-variants="prefs.timedVariants" @special="launchVariant" @restore="restoreVariant" :resume-special="canResume" @friends="invite" :summary-text="summary" :warning="warning"
     @start="start" @resume="continueLast" @settings="show('preferences')" />
   <main v-else v-show="!analysing" :class="{ simulation: trial }">
     <header>
@@ -709,6 +717,7 @@ function returnToBoard() {
         <button v-for="(label,k) in options" :key="k" class="setting" role="switch"
           :aria-checked="prefs[k]" @click="changeOption(k)">{{ label }}<i></i></button>
         <p class="audio-note">计时设置对新开的揭棋、创造及自定义棋局生效。联机以房主设置为准。关闭战术语音后仍播报将军和吃子。</p>
+        <button v-if="!active" class="wide" aria-label="本机双人" @click="openLocal">本机双人 · 同屏调试</button>
         <button class="primary wide" @click="show()">完成</button>
       </template>
       <template v-else-if="panel==='load'">

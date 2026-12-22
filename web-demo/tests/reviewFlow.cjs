@@ -117,7 +117,7 @@ async function run(){
    await page.keyboard.press('Escape')
    await page.getByText('7 / 7',{exact:true}).waitFor()
    console.log('OK 好友房历史重炮绝杀、终局前模拟、绝杀后悔棋及退出')
-   await click('返回历史对局');await click('返回首页');await click('本机双人');await click('开始对局')
+   await click('返回历史对局');await click('返回首页');await click('设置');await click('本机双人');await click('开始对局')
    await tap(54);await tap(45);await finish()
    assert.equal(await page.getByRole('button',{name:'复盘',exact:true}).count(),0)
    assert.deepEqual(errors,[])
