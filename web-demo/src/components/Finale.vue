@@ -38,7 +38,7 @@ onUnmounted(() => window.clearTimeout(timer))
       </g>
       <g class="letters" fill="url(#gold)" stroke="#7b310b" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
         <text v-if="name" x="220" y="122" text-anchor="middle" dominant-baseline="central"
-          :font-size="name.length===2?162:126" font-weight="bold" font-family="var(--brush)">{{name}}</text>
+          :font-size="name.length===2?162:name.length===3?126:100" font-weight="bold" font-family="var(--brush)">{{name}}</text>
         <g v-else>
         <!-- 两字错落排布，用收尖的笔画保留小屏轮廓。 -->
         <g transform="translate(68 11) skewX(-9)">

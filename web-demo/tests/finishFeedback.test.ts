@@ -74,6 +74,60 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
     }
   }
 })
+// 同一个落点，进底和沿底线平移是两种走法。与对面笑重合时只播海底捞月。
+test('海底捞月看末手，压过已有视频的杀法',()=>{
+  const before=setup({4:4,20:86,16:77,11:88},'black')
+  const moon=move(before,88,87)!
+  assert.deepEqual(findFinishes(moon),['moon','face'])
+  assert.deepEqual(cues([before,moon]),['/voice/moon.wav'])
+  assert.deepEqual(mateScene(moon,'live'),['moon'])
+  const arrive=move(setup({4:4,20:86,16:77,11:78},'black'),78,87)!
+  assert.equal(arrive.end,'checkmate')
+  assert.deepEqual(findFinishes(arrive),['face'])
+  assert.deepEqual(findFinishes({...moon,last:undefined}),['face'])
+  const escape=move(setup({4:3,20:86,11:88},'black'),88,87)!
+  assert.equal(escape.end,undefined)
+  assert.deepEqual(findFinishes(escape),[])
+})
+test('天地炮两路可交换，三层遮挡的中炮不参与',()=>{
+  const sky=move(setup({4:3,20:85,9:48,10:89,1:67,19:86,22:87},'black'),48,49)!
+  assert.deepEqual(findFinishes(sky),['skyEarth','horse'])
+  const idle=move(setup({4:3,20:85,9:49,10:80,1:79,19:76,12:67,11:58,21:86},'black'),80,89)!
+  assert.deepEqual(findFinishes(idle),['palace'])
+})
+test('拔簧马要車让腿且参与封路，马自己跳来或車没封路不算',()=>{
+  for(const [b,from,to] of [
+    [{4:3,20:85,0:50,1:59,19:76,21:84},59,78],
+    [{4:3,20:85,0:77,1:78,19:84,21:86,8:74},77,50],
+  ] as const){
+    const g=move(setup(b,'black'),from,to)!
+    assert.equal(g.end,'checkmate')
+    assert.deepEqual(findFinishes(g),[])
+  }
+  const start=setup({4:3,20:85,0:77,1:78,19:84,21:86},'black')
+  const g=move(start,77,74)!
+  assert.equal(findFinishes(g)[0],'springHorse')
+  const free={...begin({...blank(),flags:['freeHorse']}),...g}
+  assert.ok(!findFinishes(free).includes('springHorse'))
+  for(const veil of ['camp','mixed'] as const){
+    const v={...begin({...blank(),veil}),...start}
+    const next=advance(v,{op:'walk',from:77,to:74})!
+    assert.equal(next.end,undefined)
+    assert.ok(advance(next,{op:'walk',from:86,to:78}))
+    assert.deepEqual(findFinishes(next),[])
+  }
+})
+test('花心占位子需要明根，暗马和刚翻的马都不认作保护',()=>{
+  const bare=move(setup({4:5,20:84,0:76,9:80,11:86},'black'),80,89)!
+  assert.equal(bare.end,'checkmate')
+  assert.deepEqual(findFinishes(bare),[])
+  const crown=move(setup({4:3,20:85,11:77,1:65,9:40,19:84,21:86},'black'),77,76)!
+  assert.deepEqual(findFinishes(crown),['crown','double'])
+  const hidden={...crown,pieces:crown.pieces.map(p=>p.id===1?{...p,covered:true}:p)}
+  const unveiled={...crown,action:{draw:1}}
+  for(const g of [hidden,unveiled])assert.deepEqual(findFinishes(g),['double'])
+})
+
 test('闷杀必须无应手，铁门栓不需要边相，闲車不能把重炮改成夹车炮',()=>{
   const escape=move(setup({4:3,20:85,17:76,19:86,9:79},'black'),79,88)!
   assert.ok(move(escape,76,87))

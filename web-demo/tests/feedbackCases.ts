@@ -24,6 +24,10 @@ const three={...two,6:22,7:31,29:33}
 const pawnCheck='1nbakabnr/9/2P6/4r1P1P/9/9/2R1p1R2/1C5C1/9/1cBAKABc1 b - - 0 1'
 // 从真实落子进入终局。闷杀图的中马受将帅照面牵制，不能跳去垫炮。
 export const finishSamples:Sample[]=[
+  {name:'天地炮',initial:setup({4:3,20:85,9:49,10:80,1:79,19:76,18:67,22:87},'black'),steps:[80,89],expected:['skyEarth','check']},
+  {name:'海底捞月',initial:setup({4:3,20:86,0:67,16:77,11:88},'black'),steps:[88,87],expected:['moon','check']},
+  {name:'拔簧马',initial:setup({4:3,20:85,0:77,1:78,19:76,21:84},'black'),steps:[77,50],expected:['springHorse','check']},
+  {name:'平顶冠',initial:setup({4:3,20:85,0:77,1:65,9:40,19:84,21:86},'black'),steps:[77,76],expected:['crown','double','check']},
   caseOf('困毙',{4:3,20:85,27:22},22,13,'stalemate'),
   {name:'闷宫',initial:setup({4:3,20:85,19:84,21:76,9:73},'black'),steps:[73,82],expected:['palace','check']},
   {name:'夹车炮',initial:setup({4:3,20:85,0:73,9:82,10:74},'black'),steps:[74,83],expected:['clamp','battery','check']},
@@ -35,6 +39,8 @@ export const finishSamples:Sample[]=[
 ]
 export const samples:Sample[]=[
   ...finishSamples,
+  {name:'拔簧马横車封路',initial:setup({4:3,20:85,0:77,1:78,19:84,21:86},'black'),steps:[77,74],expected:['springHorse','check']},
+  {name:'平顶冠卒占花心',initial:setup({4:3,20:85,11:77,1:65,9:40,19:84,21:86},'black'),steps:[77,76],expected:['crown','double','check']},
   {name:'人机截图 · 黑卒闪将抽俥，红炮可以反将',initial:fromFen(pawnCheck),steps:[58,57],expected:['pinRook','check'],ply:10},
   {name:'黑卒闪将抽傌，保留红炮反将',initial:fromFen(pawnCheck.replace('2R1p','2N1p')),steps:[58,57],expected:['pinHorse','check'],ply:10},
   {name:'黑卒闪将抽炮，保留红炮反将',initial:fromFen(pawnCheck.replace('2R1p','2C1p').replace('1C5C1','1C7')),steps:[58,57],expected:['pinCannon','check'],ply:10},
