@@ -9,11 +9,21 @@ import '../src/style.css'
 import ChessBoard from '../src/components/ChessBoard.vue'
 import { samples,framesFor } from './feedbackCases.ts'
 
-const games=samples.filter(s=>framesFor(s).at(-1).end==='checkmate')
+import {isMate} from '../src/tactics.ts'
+import {announceStep} from '../src/matchAudio.ts'
+const games=samples.filter(s=>isMate(framesFor(s).at(-1)))
+window.heard=[]
+const playAudio=HTMLMediaElement.prototype.play
+HTMLMediaElement.prototype.play=function(){
+  if(this.src.includes('/voice/'))this.addEventListener('playing',()=>window.heard.push(new URL(this.currentSrc).pathname),{once:true})
+  return playAudio.call(this)
+}
 const shown=ref(null)
 const completed=ref(0)
 function play(sample){
-  shown.value=framesFor(sample).at(-1)
+  const line=framesFor(sample)
+  shown.value=line.at(-1)
+  announceStep(line,line.length-1,{voice:true,sound:false})
 }
 createApp({setup:()=>()=>h('div',{style:'width:min(94vw,650px);position:relative'},shown.value ? [
   h(ChessBoard,{game:shown.value,selected:null,playing:true,onMateDone:()=>{completed.value++;shown.value=null}})

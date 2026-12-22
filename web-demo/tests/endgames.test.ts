@@ -17,7 +17,7 @@ test('关卡编号、局面唯一，两章各自按最短胜步排序',()=>{
   assert.equal(new Set(canonical).size,all.length,'题目不可左右镜像重复')
   assert.equal(new Set(all.map(l=>l.name)).size,all.length)
   for(const list of Object.values(levels))list.forEach((l,i)=>{
-    assert.equal(l.limit,Math.ceil(l.optimal*1.5))
+    assert.equal(l.limit,l.optimal*2)
     assert.ok(l.unlock>=5&&l.unlock<=20)
     assert.ok(!i||l.limit>=list[i-1]!.limit)
   })
@@ -59,12 +59,12 @@ test('开放型允许不同首着，偏离胜法后不套用初始答案',()=>{
   assert.equal(plan(move(b,r.from,r.to)!,1,false),undefined)
 })
 
-test('开放型可以多走一步，恰好在上限取胜仍有效',()=>{
-  const l=levels.open.find(l=>l.id==='open-17')!
+test('开放型可以多走两步，恰好在上限取胜仍有效',()=>{
+  const l=levels.open.find(l=>l.id==='open-02')!
   assert.equal(l.optimal,2)
-  assert.equal(l.limit,3)
-  let g=move(initial(l),14,5)!
-  for(const [left,from,to] of [[2,4,5],[2,31,12],[1,5,14],[1,24,15]] as const){
+  assert.equal(l.limit,4)
+  let g=move(initial(l),40,22)!
+  for(const [left,from,to] of [[3,3,12],[3,77,76],[2,5,13],[2,22,13],[1,12,3],[1,13,9]] as const){
     assert.deepEqual(plan(g,left,false),{from,to})
     g=move(g,from,to)!
   }

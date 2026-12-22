@@ -18,6 +18,8 @@ $lines=[ordered]@{
   hook='<volume level="100">挂角马<silence msec="240"/>将军</volume>'; stable='<volume level="100">卧槽马<silence msec="240"/>将军</volume>'
   advisor='破士'; elephant='破象'; trap='打死居'; pinRook='将军抽居'; pinHorse='将军抽马'; pinCannon='将军抽炮'
   # 重炮读 chóng pào。只对合成器使用同音字，避免把“重”读作 zhòng。
+  stalemate='困毙'; palace='闷宫'; clamp='夹车炮'; bolt='铁门栓'
+  tiger='侧面虎'; fish='钓鱼马'; horseRook='列马居'; smother='闷杀'
   mate='绝杀'; battery='崇炮'; stagger='双居错'; horse='马后炮'; double='双江'; corner='八角马'; face='对面笑'
 }
 foreach($item in $lines.GetEnumerator()){

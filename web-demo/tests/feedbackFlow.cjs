@@ -243,6 +243,18 @@ async function cases(browser,dev){
   assert.equal(await page.locator('video').count(),0)
   await page.locator('output').waitFor()
   assert.equal(await page.locator('output').textContent(),'7')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  for(const [name,id] of Object.entries({困毙:'stalemate',闷宫:'palace',夹车炮:'clamp',铁门栓:'bolt',侧面虎:'tiger',钓鱼马:'fish',列马車:'horseRook',闷杀:'smother'})){
+    await click(name)
+    await page.getByRole('button',{name:name+'，点击跳过'}).waitFor()
+    await page.waitForFunction(id=>window.heard.at(-1)==='/voice/'+id+'.wav',id)
+    assert.equal(await page.locator('.letters text').textContent(),name)
+    await page.waitForTimeout(540)
+    await page.screenshot({path:path.join(out,id+'.png')})
+    await page.locator('output').waitFor()
+  }
+  assert.equal(await page.locator('output').textContent(),'15')
+  console.log('OK: eight named finishes, playing WAV and animation without extra video')
   await page.close()
   console.log('OK: 6 local MP4 files, multi-match switching, skip, generic, reduced motion')
 }

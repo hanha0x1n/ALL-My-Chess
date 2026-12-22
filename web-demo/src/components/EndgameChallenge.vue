@@ -204,10 +204,10 @@ function play(at:number){
   if(trial.value)return
   const g=current(s)
   const missed=chain.value&&!g.checked
-  if(g.end){
-    const win=g.winner==='red'&&(!chain.value||g.end==='checkmate')
-    finish(win,win?'闯关成功 · '+endings[g.end]:missed?'未能连续将军':'闯关失败 · '+endings[g.end])
-  }else if(left.value===0)finish(false,'步数已用完，本关失败')
+  // 最后一手先结算胜负。用尽红步仍未过关，立即结束，不再排队让黑方走棋。
+  if(g.end&&g.winner==='red'&&(!chain.value||g.end==='checkmate'))finish(true,'闯关成功 · '+endings[g.end])
+  else if(left.value===0)finish(false,'所用步数超过限制，请重试')
+  else if(g.end)finish(false,missed?'未能连续将军':'闯关失败 · '+endings[g.end])
   else{
     if(guided.value&&expected&&(expected.from!==g.last?.from||expected.to!==g.last?.to))guided.value=false
     void respond(missed)

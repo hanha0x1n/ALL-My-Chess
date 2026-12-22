@@ -93,12 +93,16 @@ async function run(){
      if(i)await click('重来')
      await play(12,11);await see('红方行棋')
      if(i===0){await click('提示');await see(/提示 · /)}
-     await play(11,10);await see('红方行棋');await play(10,9);await fail();await see(/步数已用完/)
+     await play(11,10);await see('红方行棋');await play(10,9);await see('红方行棋')
+     await play(9,10);await fail();await see('所用步数超过限制，请重试')
+     if(i<4){await click('答案');await see(new RegExp('还差 '+(4-i)+' 次'))}
    }
    await click('答案');await guided()
    await play(84,75);await guided();await play(12,13);await win()
    await page.locator('.ending .finale').waitFor()
-   await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/mate.wav'))
+   await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav'))
+   await page.getByRole('button',{name:'困毙，点击跳过'}).waitFor()
+   await page.waitForTimeout(450)
    await shot('stalemate')
    await page.reload()
    if(await page.getByRole('button',{name:'游客进入'}).count())await click('游客进入')
@@ -138,7 +142,7 @@ async function run(){
          }
          await win()
          await page.locator('.ending').waitFor({state:'attached'})
-         if(g.end==='stalemate')assert.ok(await page.evaluate(()=>window.voices.at(-1)?.endsWith('/voice/mate.wav')))
+         if(g.end==='stalemate')assert.ok(await page.evaluate(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav')))
          console.log('PASS',level.id,level.name)
          await click(level===levels[key].at(-1)?'本章完成 · 返回选关':'下一关')
        }

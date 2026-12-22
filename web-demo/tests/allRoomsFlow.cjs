@@ -112,7 +112,7 @@ async function run(){
     await click(a,'创造模式');await a.getByRole('switch',{name:/自由兵卒/}).click()
     await click(a,'使用这套规则')
     await apply('自定义棋局 · 创造模式')
-    await see(b,'自由兵卒')
+    await see(b,'开局禁炮打马 · 自由兵卒')
     await shot(b,'combo')
     await click(a,'普通象棋');await apply('普通象棋')
     await click(a,'阵营揭棋');await apply('阵营揭棋')

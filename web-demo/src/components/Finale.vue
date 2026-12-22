@@ -3,6 +3,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
+defineProps<{name?:string}>()
 const emit = defineEmits<{ done: []; skip: [] }>()
 const overlay = ref<HTMLButtonElement>()
 let timer: number
@@ -16,7 +17,7 @@ onUnmounted(() => window.clearTimeout(timer))
 </script>
 
 <template>
-  <button ref="overlay" type="button" class="finale" aria-label="绝杀，点击跳过"
+  <button ref="overlay" type="button" class="finale" :aria-label="(name||'绝杀')+'，点击跳过'"
     @click="emit('skip')" @keydown.esc.stop.prevent="emit('skip')">
     <svg viewBox="0 0 440 240" aria-hidden="true">
       <defs>
@@ -36,6 +37,9 @@ onUnmounted(() => window.clearTimeout(timer))
         <path fill="#e77e24" d="M12 152 190 129 149 139 384 110 268 130Z"/>
       </g>
       <g class="letters" fill="url(#gold)" stroke="#7b310b" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
+        <text v-if="name" x="220" y="122" text-anchor="middle" dominant-baseline="central"
+          :font-size="name.length===2?162:126" font-weight="bold" font-family="var(--brush)">{{name}}</text>
+        <g v-else>
         <!-- 两字错落排布，用收尖的笔画保留小屏轮廓。 -->
         <g transform="translate(68 11) skewX(-9)">
           <path d="M46 17 68 28 35 64 53 61 71 42 85 54 38 99 71 89 64 101 18 119 11 103 44 73 19 83 12 68Q31 50 46 17ZM12 137 74 111 70 123 20 154Z"/>
@@ -45,6 +49,7 @@ onUnmounted(() => window.clearTimeout(timer))
         <g transform="translate(218 63) skewX(-9)">
           <path d="M123 5 147 17Q102 59 17 73L10 68Q79 42 123 5Z M40 13 Q139 35 156 51 L159 70 Q105 44 37 19Z"/>
           <path d="M9 88 151 63 172 78 15 105Z M77 57 99 62 99 147 Q97 168 80 173 L48 147 77 151Z M51 105 70 116 Q38 146 0 150 L4 144Z M112 101 Q157 110 171 134 L164 154 109 109Z"/>
+        </g>
         </g>
       </g>
       <path class="flash" fill="url(#streak)" d="M0 159 234 104 440 69 218 125Z"/>

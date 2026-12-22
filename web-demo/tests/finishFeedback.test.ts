@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import {move,start,type Game} from '../src/game.ts'
 import {begin,advance,blank,creationDefaults} from '../src/variant.ts'
 import {announceStep,stopVoice} from '../src/matchAudio.ts'
-import {isMate,mateScene} from '../src/tactics.ts'
+import {finishSamples} from './feedbackCases.ts'
+import {opposite} from '../src/rules/movement.ts'
+import {isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
 import {initial,levels} from '../src/endgames.ts'
 import {redMate,setup} from './positions.ts'
 import {toFen} from '../src/positionCode.ts'
@@ -25,18 +27,82 @@ function cues(line:Game[],trial=false,voice=true){
 function verify(line:Game[]){
   const g=line.at(-1)!
   assert.equal(g.end,'stalemate')
-  assert.deepEqual(cues(line),['/voice/mate.wav'])
+  assert.deepEqual(cues(line),['/voice/stalemate.wav'])
   assert.deepEqual(cues(line,true),['/voice/mate.wav'])
   assert.deepEqual(cues(line,false,false),[])
-  for(const mode of ['live','review','trial'] as const)assert.deepEqual(mateScene(g,mode),[])
+  for(const mode of ['live','review'] as const)assert.deepEqual(mateScene(g,mode),['stalemate'])
+  assert.deepEqual(mateScene(g,'trial'),[])
   assert.equal(mateScene(g,'preview'),undefined)
 }
-test('开放型第 1、3 关困毙只播一声绝杀与通用动画',()=>{
+test('开放型第 1、3 关困毙只播一声困毙，沙盘保留普通绝杀',()=>{
   for(const [i,a,b,c,d,e,f] of [[0,84,75,4,5,12,13],[2,75,76,5,14,1,12]] as const){
     const g=initial(levels.open[i]!),h=move(g,a,b)!,k=move(h,c,d)!
     verify([g,h,k,move(k,e,f)!])
   }
 })
+
+// 新杀法要从实际最后一手产生。左右翻转、红黑换边均不改变术语。
+for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
+  for(const flip of [true,false])for(const swap of [true,false]){
+    const map=(p:number)=>(swap?9-Math.floor(p/9):Math.floor(p/9))*9+(flip?8-p%9:p%9)
+    const side=(s:Game['turn'])=>swap?opposite(s):s
+    const start={turn:side(sample.initial.turn),pieces:sample.initial.pieces.map(p=>({...p,at:map(p.at),side:side(p.side)}))}
+    const from=map(sample.steps[0]!),to=map(sample.steps[1]!)
+    const after=move(start,from,to)!
+    const id=sample.expected[0]!
+    assert.equal(words[id],sample.name)
+    assert.deepEqual(cues([start,after]),['/voice/'+id+'.wav'])
+    assert.deepEqual(cues([start,after],true),['/voice/mate.wav'])
+    assert.deepEqual(mateScene(after,'review'),[id])
+    assert.deepEqual(mateScene(after,'live'),[id])
+    assert.deepEqual(mateScene(after,'trial'),[])
+    assert.equal(mateScene(after,'preview'),undefined)
+    for(const veil of ['mixed','camp'] as const){
+      // 揭棋的士可出宫。先验证能撤走炮架时不算杀，再用己兵堵住额外的出口。
+      const exit=id==='palace'?74:id==='smother'?78:undefined
+      const v={...begin({...blank(),veil}),...start}
+      const play={op:'walk' as const,from,to}
+      if(exit!==undefined){
+        const escaped=advance(v,play)!
+        assert.equal(escaped.end,undefined)
+        assert.deepEqual(findFinishes(escaped),[])
+        const pawn=setup({27:exit}).pieces.find(p=>p.id===27)!
+        v.pieces=[...v.pieces,{...pawn,side:side('red'),at:map(exit)}]
+      }
+      const next=advance(v,play)!
+      assert.deepEqual(cues([v,next]),['/voice/'+id+'.wav'])
+    }
+  }
+})
+test('闷杀必须无应手，铁门栓不需要边相，闲車不能把重炮改成夹车炮',()=>{
+  const escape=move(setup({4:3,20:85,17:76,19:86,9:79},'black'),79,88)!
+  assert.ok(move(escape,76,87))
+  assert.deepEqual(findFinishes(escape),[])
+  const bolt=move(setup({4:3,20:85,19:76,18:67,9:40,0:79},'black'),79,88)!
+  assert.equal(findFinishes(bolt)[0],'bolt')
+  const battery=move(setup({4:3,20:85,0:72,9:82,10:74,19:76},'black'),74,83)!
+  assert.equal(findFinishes(battery)[0],'battery')
+})
+test('夹车炮也可由車将军。边线钓鱼马与中路普通車杀分开',()=>{
+  const reversed=move(setup({4:3,20:85,0:72,9:73,10:74},'black'),72,81)!
+  assert.equal(findFinishes(reversed)[0],'clamp')
+  const side=move(setup({4:3,20:86,0:73,1:70},'black'),73,82)!
+  assert.equal(findFinishes(side)[0],'fish')
+  const center=move(setup({4:3,20:85,0:73,1:59},'black'),73,82)!
+  assert.equal(center.end,'checkmate')
+  assert.deepEqual(findFinishes(center),[])
+})
+test('马腿被挡、暗马、刚揭开的马都不贡献专属杀法',()=>{
+  const blocked=move(setup({4:3,20:85,0:73,1:69,11:68},'black'),73,82)!
+  assert.equal(blocked.end,undefined)
+  const fish=move(setup({4:3,20:85,0:73,1:69},'black'),73,82)!
+  assert.equal(findFinishes(fish)[0],'fish')
+  const hidden={...fish,pieces:fish.pieces.map(p=>p.id===1?{...p,covered:true}:p)}
+  const justRevealed={...fish,action:{draw:1}}
+  assert.deepEqual(findFinishes(hidden),[])
+  assert.deepEqual(findFinishes(justRevealed),[])
+})
+
 test('普通、自定义、创造与两种揭棋明子残局共用相同的困毙反馈',()=>{
   const g=setup({16:23})
   verify([g,move(g,23,14)!])

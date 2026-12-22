@@ -3,9 +3,9 @@ import {fromFen} from './positionCode.ts'
 export type Track='chain'|'open'
 export type Level={track:Track;id:string;name:string;optimal:number;limit:number;unlock:number;fen:string}
 function set(track:Track,rows:[string,string,number,string][]):Level[]{
-  // 按最短胜步排序，保留旧题的存档编号。对半步向上取整，难度每加一步多给三次尝试。
+  // 按最短胜步排序，保留旧题的存档编号。步数上限为最短胜步的两倍，难度每加一步多给三次尝试。
   return rows.map(([id,name,optimal,board])=>({
-    id:track+'-'+id,track,name,optimal,limit:Math.ceil(optimal*1.5),
+    id:track+'-'+id,track,name,optimal,limit:optimal*2,
     unlock:Math.max(5,Math.min(20,5+3*(optimal-2))),fen:board+' w'
   })).sort((a,b)=>a.optimal-b.optimal)
 }
