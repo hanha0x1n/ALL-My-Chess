@@ -10,7 +10,8 @@ import {notation} from '../notation'
 import type {Step} from '../rules/movement'
 import type {Settings} from '../localMatch'
 import {localKey} from '../platform'
-import {announceStep,stopVoice,voiceFor} from '../matchAudio'
+import {useMoveNotice} from '../useMoveNotice'
+import {stopVoice,voiceFor} from '../matchAudio'
 import {playPiece} from '../pieceSound'
 import {think,releaseEngine} from '../engine'
 
@@ -77,6 +78,7 @@ const status=computed(()=>{
   if(advice.value)return (guided.value?'答案 · ':'提示 · ')+notation(board.value,advice.value)
   return board.value.checked?'红方应将':'红方行棋'
 })
+const {notice,hideNotice,announceMove}=useMoveNotice()
 let job:AbortController|undefined
 function cancel(){
   job?.abort()
@@ -84,6 +86,7 @@ function cancel(){
   busy.value=false
   advice.value=undefined
   message.value=''
+  hideNotice()
   stopVoice()
 }
 function enter(i:number,answer=false){
@@ -159,7 +162,7 @@ function answer(){
   void hint(true)
 }
 function sound(s:Session){
-  announceStep(s.history,s.history.length-1,props.prefs,s.prior,s===trial.value)
+  announceMove(s.history,s.history.length-1,props.prefs,s.prior,s===trial.value)
 }
 async function respond(missed:boolean){
   const task=job=new AbortController()
@@ -260,6 +263,7 @@ onBeforeUnmount(()=>{cancel();releaseEngine();window.removeEventListener('chess-
       :show-lights="prefs.lights" :show-recent="prefs.recent" perspective="red" :advice="selected===null?advice:undefined" @choose="play">
       <span v-if="trial" class="trial-seal">沙盘</span>
     </ChessBoard>
+    <div v-if="notice" :key="notice.id" class="call" role="status"><span>{{notice.text}}</span></div>
   </div>
   <section class="paper panel">
     <div class="line"><b>{{tracks[track]}}　/　第 {{serial(idx)}} 关</b><span>{{trial?'模拟 '+(trial.history.length-1)+' 手':'红方 '+used+' / '+level.limit+' 步'}}</span></div>

@@ -21,8 +21,9 @@ import HomeScreen from './components/HomeScreen.vue'
 import { opposite } from './rules/movement'
 import { clocks, completeTurn, formatTime, mustReturn, newClock, pause, presets, returnSeconds, readSettings,
   restore, resume, saveKey, settingsKey, snapshot, takeBack, type Settings } from './localMatch'
-import { words, isMate, type Feedback } from './tactics'
-import { setMusic, announceStep, stopVoice } from './matchAudio'
+import { isMate } from './tactics'
+import { useMoveNotice } from './useMoveNotice'
+import { setMusic, stopVoice } from './matchAudio'
 import ChessBoard from './components/ChessBoard.vue'
 import BoardActions from './components/BoardActions.vue'
 import { replay, stepsOf } from './record'
@@ -129,22 +130,14 @@ const waiting = computed(()=>clock.value.since === null && !real.value.end)
 const prefs = ref(readSettings(null))
 const options = { legal:'合法落点', lights:'受威胁光效', recent:'上一步标记', sound:'棋子音效', voice:'战术语音', music:'背景音乐', timedVariants:'非普通模式计时' }
 // 每次成功落子只分析一次。回放传入当前游标，沙盘保留入口前一手以判断再将。
-const notice=shallowRef<Feedback>()
-let noticeTimer:number
-function hideNotice() {
-  clearTimeout(noticeTimer)
-  notice.value=undefined
-}
+const {notice,hideNotice,announceMove}=useMoveNotice()
 function silence() {
   hideNotice()
   stopVoice()
 }
 function announce(history:Game[], at:number, simulated=false) {
   silence()
-  const result=announceStep(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
-  if (!result?.main || isMate(history[at])) return
-  notice.value=result
-  noticeTimer=window.setTimeout(hideNotice,1350)
+  announceMove(history,at,prefs.value,simulated ? trial.value?.prior : undefined,simulated)
 }
 function musicState() {
   setMusic(prefs.value.music && active.value && !waiting.value && !real.value.end && !document.hidden)
@@ -647,8 +640,8 @@ function returnToBoard() {
           <span v-if="trial" class="trial-seal" aria-hidden="true">沙盘</span>
         </ChessBoard>
         <span v-if="toast" class="toast" role="status">{{ toast }}</span>
-        <div v-if="notice?.main && !toast" class="call" :key="shown.last?.to" role="status">
-          <span>{{ words[notice.main] }}</span>
+        <div v-if="notice && !toast" class="call" :key="notice.id" role="status">
+          <span>{{ notice.text }}</span>
         </div>
       </div>
     </div>
