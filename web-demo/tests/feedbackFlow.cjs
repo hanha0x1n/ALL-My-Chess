@@ -252,16 +252,26 @@ async function cases(browser,dev){
     assert.ok(await page.locator('.letters path').count()>0)
     assert.deepEqual(await page.evaluate(()=>window.heard),['/voice/'+id+'.wav'])
     await page.getByRole('button',{name:name+'，点击跳过'}).waitFor()
-    assert.equal(await page.locator('.letters text').textContent(),name)
-    await page.waitForTimeout(540)
+    const playing=key=>page.waitForFunction(k=>{
+      const v=document.querySelector('.film video')
+      return v?.currentSrc.endsWith('/'+k+'.mp4')&&v.currentTime>.45&&!v.paused
+    },key)
+    await playing(id)
+    assert.equal(await page.locator('.film strong').textContent(),name)
+    if(id==='horseRook'||id==='fish') assert.equal(await page.locator('.choices button').count(),0)
+    const next={crown:['双将','double'],clamp:['重炮','battery']}[id]
+    if(next){
+      await click(next[0]);await playing(next[1])
+      await click(name);await playing(id)
+    }
     await page.screenshot({path:path.join(out,id+'.png')})
     await page.locator('output').waitFor()
     assert.deepEqual(await page.evaluate(()=>window.heard),['/voice/'+id+'.wav'])
   }
   assert.equal(await page.locator('output').textContent(),'19')
-  console.log('OK: twelve named finishes, playing WAV and animation without extra video')
+  console.log('OK: twelve named finishes, one WAV, intro, then switchable MP4')
   await page.close()
-  console.log('OK: 6 local MP4 files, multi-match switching, skip, generic, reduced motion')
+  console.log('OK: 18 local MP4 files, multi-match switching, skip, generic, reduced motion')
 }
 async function run(){
   fs.mkdirSync(out,{recursive:true})

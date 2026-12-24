@@ -5,18 +5,27 @@ import {settingsKey,readSettings} from './localMatch'
 import {draftKey} from './positionCode'
 
 export const mobile=Capacitor.isNativePlatform()
+// 网页走同源，APK 在构建时指定账号服务。房间地址和旧的手填网址不能接收账号密码。
+export const serverUrl:string=mobile?(import.meta.env.VITE_SERVER_URL??'').trim():''
 const slot='xiangqi.hub.v11'
 const device=()=>mobile?localStorage:sessionStorage
 type Login={profile:Profile;token:string;origin:string}
 function session():Login|undefined{
-  try{return JSON.parse(device().getItem(slot)??'null')??undefined}catch{return}
+  try{
+    const saved=JSON.parse(device().getItem(slot)??'null') as Login|null
+    if(!saved)return
+    // 切换运营服务时不转交原会话。未预设新地址的旧包仍可沿用已登录的会话。
+    if(saved.origin!==endpoint(serverUrl||saved.origin))return
+    return saved
+  }catch{return}
 }
 // 同一次页面加载固定使用同一身份，换号后重新载入。
 export const account=session()
 export const localKey=(key:string)=>account?key+'.'+account.profile.id:key
 export const ticketKey=localKey('xiangqi.friend.v5')
 export const managedKey=localKey('xiangqi.seat.v11')
-export function signIn(h:Pick<Hub,'profile'|'token'>,origin:string){
+export function signIn(h:Pick<Hub,'profile'|'token'>){
+  const origin=endpoint(account?.origin??serverUrl)
   if(!h.token)throw Error('登录失败')
   device().setItem(slot,JSON.stringify({profile:h.profile,token:h.token,origin}))
 }
@@ -26,17 +35,18 @@ export function clearLogin(){
 }
 export function endpoint(raw:string){
   if(!mobile)return ''
+  if(!raw)throw Error('账号服务暂未开放，可先以游客身份进入')
   let url:URL
-  try{url=new URL(raw.trim())}catch{throw Error('请输入有效的 HTTPS 联机网址')}
-  if(url.protocol!=='https:'||url.username||url.password)throw Error('请输入有效的 HTTPS 联机网址')
+  try{url=new URL(raw.trim())}catch{throw Error('账号服务暂不可用，请稍后再试')}
+  if(url.protocol!=='https:'||url.username||url.password)throw Error('账号服务暂不可用，请稍后再试')
   return url.origin
 }
-export async function api<T>(op:string,body:object={},origin=account?.origin??''):Promise<T>{
-  // 登录后的请求固定发往签发凭证的服务，忽略界面中临时编辑的地址。
+export async function api<T>(op:string,body:object={}):Promise<T>{
+  // 已登录的请求只发往签发凭证的服务。
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),10000)
   try{
-    const res=await fetch(endpoint(account?.origin??origin)+'/api/room/platform',{method:'POST',redirect:'error',cache:'no-store',
+    const res=await fetch(endpoint(account?.origin??serverUrl)+'/api/room/platform',{method:'POST',redirect:'error',cache:'no-store',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,op,token:account?.token}),signal:controller.signal})
     const data=await res.json()
     if(account&&data.error==='登录已过期，请重新登录'){
@@ -47,7 +57,7 @@ export async function api<T>(op:string,body:object={},origin=account?.origin??''
     if(data.profile&&!data.profile.ladder)throw Error('请连接 v11.12 或更新的排位服务')
     return data
   }catch(e){
-    if(e instanceof TypeError||e instanceof DOMException||e instanceof SyntaxError)throw Error('未连接服务，已保存的本机资料仍可查看')
+    if(e instanceof TypeError||e instanceof DOMException||e instanceof SyntaxError)throw Error(account?'未连接服务，已保存的本机资料仍可查看':'暂时无法连接账号服务，请检查网络或先以游客身份进入')
     throw e
   }finally{clearTimeout(timer)}
 }

@@ -34,7 +34,7 @@ export const finishSamples:Sample[]=[
   {name:'铁门栓',initial:setup({4:3,20:85,19:76,18:67,22:83,9:40,0:79},'black'),steps:[79,88],expected:['bolt','check']},
   {name:'侧面虎',initial:setup({4:3,20:86,0:73,1:60},'black'),steps:[73,82],expected:['tiger','check']},
   {name:'钓鱼马',initial:setup({4:3,20:85,0:73,1:69},'black'),steps:[73,82],expected:['fish','check']},
-  {name:'列马車',initial:setup({4:3,20:85,0:77,1:69},'black'),steps:[77,86],expected:['horseRook','fish','check']},
+  {name:'列马車',initial:setup({4:3,20:85,0:77,1:69},'black'),steps:[77,86],expected:['horseRook','check']},
   {name:'闷杀',initial:setup({4:4,20:85,17:76,19:86,9:79},'black'),steps:[79,88],expected:['smother','check']},
 ]
 export const samples:Sample[]=[

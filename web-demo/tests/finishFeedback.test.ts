@@ -1,4 +1,5 @@
 // 终局反馈用同一组实棋验证。捕获准备播放的音轨，媒体能否解码另由浏览器核对。
+import {statSync} from 'node:fs'
 import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {move,start,type Game} from '../src/game.ts'
@@ -6,7 +7,7 @@ import {begin,advance,blank,creationDefaults} from '../src/variant.ts'
 import {announceStep,stopVoice} from '../src/matchAudio.ts'
 import {finishSamples} from './feedbackCases.ts'
 import {opposite} from '../src/rules/movement.ts'
-import {isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
+import {finishes,isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
 import {initial,levels} from '../src/endgames.ts'
 import {redMate,setup} from './positions.ts'
 import {toFen} from '../src/positionCode.ts'
@@ -53,8 +54,9 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
     assert.equal(words[id],sample.name)
     assert.deepEqual(cues([start,after]),['/voice/'+id+'.wav'])
     assert.deepEqual(cues([start,after],true),['/voice/mate.wav'])
-    assert.deepEqual(mateScene(after,'review'),[id])
-    assert.deepEqual(mateScene(after,'live'),[id])
+    const matches=sample.expected.filter(k=>k!=='check')
+    assert.deepEqual(mateScene(after,'review'),matches)
+    assert.deepEqual(mateScene(after,'live'),matches)
     assert.deepEqual(mateScene(after,'trial'),[])
     assert.equal(mateScene(after,'preview'),undefined)
     for(const veil of ['mixed','camp'] as const){
@@ -74,13 +76,31 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
     }
   }
 })
+test('同一马位，马能保贴身車只报列马車，马腿被挡而由另一車保护才报钓鱼马',()=>{
+  for(const blocked of [false,true]){
+    // 78 的卒能挡住马保車的腿，另一車始终保住贴身車。马封帅前路的另一条腿一直畅通。
+    const before=setup({4:3,20:85,0:77,1:69,8:59,11:blocked?78:27},'black')
+    const id=blocked?'fish':'horseRook'
+    function verifyMate(start:Game,after:Game){
+      assert.equal(after.end,'checkmate')
+      assert.deepEqual(findFinishes(after),[id])
+      assert.deepEqual(cues([start,after]),['/voice/'+id+'.wav'])
+      for(const mode of ['live','review'] as const)assert.deepEqual(mateScene(after,mode),[id])
+    }
+    verifyMate(before,move(before,77,86)!)
+    for(const rules of [blank(),creationDefaults(),{...blank(),veil:'camp' as const},{...blank(),veil:'mixed' as const}]){
+      const start=rules.veil==='none'?begin(rules,toFen(before)):{...begin(rules),...before}
+      verifyMate(start,advance(start,{op:'walk',from:77,to:86})!)
+    }
+  }
+})
 // 同一个落点，进底和沿底线平移是两种走法。与对面笑重合时只播海底捞月。
 test('海底捞月看末手，压过已有视频的杀法',()=>{
   const before=setup({4:4,20:86,16:77,11:88},'black')
   const moon=move(before,88,87)!
   assert.deepEqual(findFinishes(moon),['moon','face'])
   assert.deepEqual(cues([before,moon]),['/voice/moon.wav'])
-  assert.deepEqual(mateScene(moon,'live'),['moon'])
+  assert.deepEqual(mateScene(moon,'live'),['moon','face'])
   const arrive=move(setup({4:4,20:86,16:77,11:78},'black'),78,87)!
   assert.equal(arrive.end,'checkmate')
   assert.deepEqual(findFinishes(arrive),['face'])
@@ -192,4 +212,8 @@ test('特殊杀法只报名称，普通绝杀只报绝杀，同一杀局进入�
     assert.deepEqual(cues(line),['/voice/'+voice+'.wav'])
     assert.deepEqual(cues(line,true),['/voice/mate.wav'])
   }
+})
+
+test('每种杀法都有可离线播放的专属片段',()=>{
+  for(const id of finishes)assert.ok(statSync(new URL('../public/finales/'+id+'.mp4',import.meta.url)).size>0,id)
 })
