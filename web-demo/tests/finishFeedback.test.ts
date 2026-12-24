@@ -1,4 +1,5 @@
 // 终局反馈用同一组实棋验证。捕获准备播放的音轨，媒体能否解码另由浏览器核对。
+import {statSync} from 'node:fs'
 import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import {move,start,type Game} from '../src/game.ts'
@@ -6,7 +7,7 @@ import {begin,advance,blank,creationDefaults} from '../src/variant.ts'
 import {announceStep,stopVoice} from '../src/matchAudio.ts'
 import {finishSamples} from './feedbackCases.ts'
 import {opposite} from '../src/rules/movement.ts'
-import {isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
+import {finishes,isMate,mateScene,findFinishes,words} from '../src/tactics.ts'
 import {initial,levels} from '../src/endgames.ts'
 import {redMate,setup} from './positions.ts'
 import {toFen} from '../src/positionCode.ts'
@@ -53,8 +54,9 @@ for(const sample of finishSamples)test('杀法与单播 · '+sample.name,()=>{
     assert.equal(words[id],sample.name)
     assert.deepEqual(cues([start,after]),['/voice/'+id+'.wav'])
     assert.deepEqual(cues([start,after],true),['/voice/mate.wav'])
-    assert.deepEqual(mateScene(after,'review'),[id])
-    assert.deepEqual(mateScene(after,'live'),[id])
+    const matches=sample.expected.filter(k=>k!=='check')
+    assert.deepEqual(mateScene(after,'review'),matches)
+    assert.deepEqual(mateScene(after,'live'),matches)
     assert.deepEqual(mateScene(after,'trial'),[])
     assert.equal(mateScene(after,'preview'),undefined)
     for(const veil of ['mixed','camp'] as const){
@@ -80,7 +82,7 @@ test('海底捞月看末手，压过已有视频的杀法',()=>{
   const moon=move(before,88,87)!
   assert.deepEqual(findFinishes(moon),['moon','face'])
   assert.deepEqual(cues([before,moon]),['/voice/moon.wav'])
-  assert.deepEqual(mateScene(moon,'live'),['moon'])
+  assert.deepEqual(mateScene(moon,'live'),['moon','face'])
   const arrive=move(setup({4:4,20:86,16:77,11:78},'black'),78,87)!
   assert.equal(arrive.end,'checkmate')
   assert.deepEqual(findFinishes(arrive),['face'])
@@ -192,4 +194,8 @@ test('特殊杀法只报名称，普通绝杀只报绝杀，同一杀局进入�
     assert.deepEqual(cues(line),['/voice/'+voice+'.wav'])
     assert.deepEqual(cues(line,true),['/voice/mate.wav'])
   }
+})
+
+test('每种杀法都有可离线播放的专属片段',()=>{
+  for(const id of finishes)assert.ok(statSync(new URL('../public/finales/'+id+'.mp4',import.meta.url)).size>0,id)
 })

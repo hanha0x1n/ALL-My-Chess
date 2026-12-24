@@ -1,7 +1,7 @@
 <!-- 好友联机入口。房主和来客共用这一页，入座后可以核对开局、时限和双方准备状态。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import {account,rememberResult} from '../platform'
+import {account,rememberResult,serverUrl} from '../platform'
 import { native, useFriendRoom } from '../friendRoom'
 import { presets, type Settings } from '../localMatch'
 import { labels } from '../game'
@@ -133,12 +133,12 @@ onUnmounted(()=>{
         <button class="link" @click="emit('back')" :disabled="busy">返回首页</button>
       </div>
       <template v-if="!view">
-        <p class="muted">两人一桌 · 通过房间号邀请好友</p>
-        <label v-if="native">联机网址
+        <p class="muted">游客可直接开房 · 凭房间号和密码入座</p>
+        <label v-if="native && !serverUrl && !viaHub">房间服务地址
           <input v-model="address" :disabled="!!saved || busy" placeholder="https://…" type="url" @change="probe">
         </label>
         <div class="statusline">
-          <span :class="{ok:service==='服务在线'}">{{service||'请输入电脑端提供的 HTTPS 地址'}}</span>
+          <span :class="{ok:service==='服务在线'}">{{service||'等待连接房间服务'}}</span>
           <button class="link" @click="probe">检测连接</button>
         </div>
         <template v-if="saved">

@@ -1,7 +1,7 @@
 // 管理临时席位和网络重连。浏览器每个标签页单独存放，APK 使用本机持久存储。
 // 客户端只提交操作，绝不预先把试走写进正式棋谱。
 import { onUnmounted, ref, shallowRef } from 'vue'
-import {account,ticketKey,managedKey} from './platform'
+import {account,ticketKey,managedKey,serverUrl} from './platform'
 import { Capacitor } from '@capacitor/core'
 import { variantVersion, type Action, type RoomOptions, type RoomView, type Ticket } from './roomProtocol'
 export const native = Capacitor.isNativePlatform()
@@ -13,7 +13,10 @@ export function useFriendRoom(managed=false){
   const storage=native?localStorage:sessionStorage
   const view=shallowRef<RoomView>()
   const saved=ref<Ticket>()
-  const address=ref(storage.getItem(key+'.server') ?? (native?account?.origin||localStorage.getItem('xiangqi.hubServer')||import.meta.env.VITE_SERVER_URL||'':''))
+  // 普通房间与登录独立。重连沿用原席位签发地址，排位和邀请始终跟随登录会话。
+  const lastServer=storage.getItem(key+'.server')
+  const roomServer=managed?account?.origin:serverUrl
+  const address=ref(native?(roomServer||lastServer||''):'')
   const error=ref('')
   const busy=ref(false)
   const connected=ref(false)
@@ -25,6 +28,8 @@ export function useFriendRoom(managed=false){
   let serial=0
   try { saved.value=JSON.parse(storage.getItem(key)??'null')??undefined } catch { storage.removeItem(key) }
 
+  if(native&&saved.value&&!managed&&lastServer)address.value=lastServer
+
   function stop(){
     generation++
     poll?.abort()
@@ -35,10 +40,12 @@ export function useFriendRoom(managed=false){
   function forget(){
     stop()
     storage.removeItem(key)
+    if(native&&roomServer)address.value=roomServer
     saved.value=undefined
   }
   function base(){
     if (!native) return ''
+    if(!address.value.trim())throw Error('房间服务暂未连接')
     const url=new URL(address.value.trim())
     if (url.protocol!=='https:' || url.username || url.password) throw Error('请使用 HTTPS 地址')
     return url.origin

@@ -64,7 +64,7 @@ async function run(){
       await p.goto(apk && p===b?'https://localhost/':url)
       await click(p,'联机对战')
       if(apk&&p===b){
-        await p.locator('input[type=url]').fill('https://room.test')
+        assert.equal(await p.locator('input[type=url]').count(),0)
         await click(p,'检测连接')
       }
       await see(p,'服务在线')

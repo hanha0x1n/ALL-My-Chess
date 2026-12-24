@@ -47,14 +47,14 @@ ALL-my-chess/
 
 开发或预览时，打开终端显示的 Local 地址。选「游客进入 → 系统设置 → 本机双人 → 开始对局」，将红兵向前走一步，确认轮到黑方。按 Ctrl+C 停止服务。
 
-### 启动 v14.1 独立试玩服务
+### 启动 v14.2 独立试玩服务
 
 如果 [试玩页](http://127.0.0.1:5227/) 已能打开，可直接使用。首次启动或代码有变化时，在 `web-demo` 运行下列命令。已有本版构建时可跳过前两行。
 
 ```powershell
-npm.cmd run build -- --outDir dist-v121
+npm.cmd run build -- --outDir dist-v142
 if ($LASTEXITCODE) { throw '网页构建失败' }
-$env:CHESS_WEB_DIR = 'dist-v121'
+$env:CHESS_WEB_DIR = 'dist-v142'
 $env:CHESS_ROOM_PORT = '5227'
 npm.cmd run rooms
 ```
@@ -63,7 +63,7 @@ npm.cmd run rooms
 
 ### 手机与电脑联机
 
-手机上的 `127.0.0.1` 指手机自己。电脑网页自动连接当前网站，测试 APK 需在登录页展开「联机设置」，填写手机能访问的同一游戏服务的 **HTTPS 网址**。保存一次即可。没有网址时可先用游客模式离线玩。
+手机上的 `127.0.0.1` 指手机自己。网页使用当前网站。APK 的账号服务由打包者在构建前设置 `VITE_SERVER_URL`，填写独立游戏服务的 HTTPS 根地址。登录只需账号和密码，注册另需确认密码。管理台与游戏使用同一份数据库。普通房间允许游客创建或加入。未预设服务的开发包不能注册或重新登录，手动填入的房间地址只用于普通房。
 
 手机浏览器同网试玩、跨网测试及服务版本检查见[好友联机](好友联机.md)。本版房间协议为 `11150`，两端和服务端请使用相同版本。
 
@@ -95,7 +95,7 @@ node --test tests/admin.test.ts tests/platform.test.ts tests/ranking.test.ts
 
 闯关进度沿用 xiangqi.endgames.v1 和账号 ID 后缀。src/challengeStore.ts 在登录、进选关、结算、恢复联网时同步。server/platform.ts 依登录凭证在 SQLite 的 endgames 表中按账号保存。src/endgameProgress.ts 按固定关卡 ID 合并，保留任一端通关和较大失败次数。离线两端同时失败可能少计，重复上传不会重复计数。游客只能手动导入。使用持久服务测试跨版本保留，Vite 的临时服务重启不保留账号。升级时请同时重启网页服务，保留 .platform/chess.sqlite。用 `node tests/progressFlow.cjs dist-v121 "$env:TEMP\chess-progress"` 可在隔离环境验证跨端同步。
 
-实战和本局回放由 tactics.ts 按优先级选一个杀法。matchAudio.ts 只播一次所选杀法名，普通绝杀只播「绝杀」。MateScene.vue 先展示「绝杀」，再展示杀法动画或视频，切换画面不触发语音。十二种新杀法配名称动画，原有六种配视频。无视频的主项不会播放低优先级的片段。普通棋局、残局闯关和复盘通过 useMoveNotice.ts 共用落子提示。复盘逐手向前、AI 模拟和沙盘只播通用绝杀，不播专属视频。历史静态预览、后退、后台分析和退出模拟不触发播报。
+实战和本局回放由 tactics.ts 按优先级选一个杀法。matchAudio.ts 只播一次所选杀法名，普通绝杀只播「绝杀」。MateScene.vue 先展示「绝杀」，再展示杀法动画或视频，切换画面不触发语音。全部 18 种杀法均有独立视频。同时命中时可切换，播放失败则显示名称。普通棋局、残局闯关和复盘通过 useMoveNotice.ts 共用落子提示。复盘逐手向前、AI 模拟和沙盘只播通用绝杀，不播专属视频。历史静态预览、后退、后台分析和退出模拟不触发播报。
 
 浏览器交互测试另需 Playwright 和 Edge。已有 `dist-v121` 后，可运行 `node tests/platformFlow.cjs dist-v121 "$env:TEMP\chess-platform"` 检查注册、匹配、同步与游客隔离。此脚本使用临时预览服务。
 
@@ -123,12 +123,13 @@ Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
 $env:ANDROID_HOME = 'E:\Android\Sdk'
 $env:JAVA_HOME = 'E:\Android\Studio\jbr'
 $env:CHESS_WEB_DIR = 'dist'
+# 联网版先在本机设定环境变量 VITE_SERVER_URL，指向游戏服务。不要填管理台地址。
 npm.cmd run android:sync
 if ($LASTEXITCODE) { throw '网页构建或同步失败' }
 .\android\gradlew.bat -p android :app:assembleDebug
 ```
 
-`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v13.1 的应用 ID 为 `com.allmychess.demo`，版本编号为 `51`。
+`android:sync` 会构建网页并复制到原生工程。修改前端后需要重新同步。生成的调试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。v14.2 的应用 ID 为 `com.allmychess.demo`，版本编号为 `53`。临时网址停用后请停止使用旧联网包，换正式网址后重新构建和分发。
 
 安装后先断网，以游客身份完成一局并查看「本局回放」。再联网，用测试账号验证登录、跨端匹配和历史对局。记录手机型号、系统版本和实际结果。
 

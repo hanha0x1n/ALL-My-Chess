@@ -104,7 +104,7 @@ async function run(){
    await page.locator('.ending .finale').waitFor()
    await page.waitForFunction(()=>window.voices.at(-1)?.endsWith('/voice/stalemate.wav'))
    await page.getByRole('button',{name:'困毙，点击跳过'}).waitFor()
-   await page.waitForTimeout(450)
+   await page.waitForFunction(()=>document.querySelector('video')?.currentSrc.endsWith('/stalemate.mp4')&&document.querySelector('video').currentTime>.25)
    assert.deepEqual(await page.evaluate(()=>window.voices.map(url=>new URL(url).pathname)),['/voice/stalemate.wav'])
    await shot('stalemate')
    await page.reload()

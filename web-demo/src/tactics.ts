@@ -48,15 +48,11 @@ function ray(pieces: Piece[], from:number, dx:number, dy:number) {
 
 // 无着时区分将死和困毙，认输、超时等终局不播放杀法。
 export const isMate=(g?:Game)=>g?.end==='checkmate'||g?.end==='stalemate'
-// 杀法可以只有语音。动画与片段独立，避免用没有视频的语音编号拼出无效地址。
-const videos=new Set<Finish>(['stagger','battery','horse','corner','double','face'])
-export const hasVideo=(id:Finish)=>videos.has(id)
 export function mateScene(g:Game,view?:'live'|'review'|'trial'|'preview'):Finish[]|undefined{
   if(view==='preview'||!isMate(g))return
   if(view==='trial')return []
-  const matches=findFinishes(g)
-  // 无专属视频的主项只盖杀法名，不误播优先级更低的片段。
-  return matches[0]&&!hasVideo(matches[0])?[matches[0]]:matches.filter(hasVideo)
+  // 每种专名均有独立视频。顺序决定默认片段，其他命中留给玩家切换。
+  return findFinishes(g)
 }
 
 // 只在引擎已确认将死后命名。移去配合子再试逃将，避免把远处的闲子算作杀法。

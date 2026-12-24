@@ -28,7 +28,7 @@ const state=shallowRef<Hub>(),me=computed(()=>state.value?.profile??account?.pro
 // 离线重开显示上次成功同步的星级，排位成绩始终由服务端结算。
 watch(me,(profile,previous)=>{
   if(account&&profile&&JSON.stringify(profile)!==JSON.stringify(previous)){
-    try{signIn({profile,token:account.token},account.origin)}catch{status.value='无法缓存最新段位'}
+    try{signIn({profile,token:account.token})}catch{status.value='无法缓存最新段位'}
   }
 })
 const status=ref(''),error=ref(''),busy=ref(false),online=ref(false),favorites=ref(false)
@@ -114,7 +114,7 @@ function command(op:string,args:object={}){
     state.value=h;online.value=true
     if(op==='cancel'&&h.ticket&&h.ticket.token!==previous?.token&&!h.queued){enter();return}
     if(op==='profile'){
-      nickname.value=h.profile.name;signIn({...h,token:account!.token},account!.origin);status.value='昵称已更新'
+      nickname.value=h.profile.name;signIn({...h,token:account!.token});status.value='昵称已更新'
     }
     if(op==='add')friend.value=''
     if((op==='queue'||op==='answer'&&'agree' in args&&args.agree)&&h.ticket&&!h.queued)enter()
