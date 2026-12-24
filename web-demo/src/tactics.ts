@@ -189,6 +189,8 @@ export function findFinishes(g:Game): Finish[] {
     hits.add('corner')
   const leader=g.pieces.find(p=>p.side===g.winner && p.kind==='general')
   if (leader && escapesWithout(leader)) hits.add('face')
+  // 马保贴身車时只认列马車。等所有将军子检查完再排除钓鱼马，避免受遍历顺序影响。
+  if(hits.has('horseRook'))hits.delete('fish')
   return finishes.filter(id=>hits.has(id))
 
   function escapesWithout(guard:Piece) {

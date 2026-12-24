@@ -258,7 +258,8 @@ async function cases(browser,dev){
     },key)
     await playing(id)
     assert.equal(await page.locator('.film strong').textContent(),name)
-    const next={crown:['双将','double'],clamp:['重炮','battery'],horseRook:['钓鱼马','fish']}[id]
+    if(id==='horseRook'||id==='fish') assert.equal(await page.locator('.choices button').count(),0)
+    const next={crown:['双将','double'],clamp:['重炮','battery']}[id]
     if(next){
       await click(next[0]);await playing(next[1])
       await click(name);await playing(id)
