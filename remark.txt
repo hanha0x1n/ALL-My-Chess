@@ -1,0 +1,177 @@
+// v14.2 临时联网测试    游戏 http://127.0.0.1:5227/    管理台 http://127.0.0.1:5224/
+// APK 已内置临时游戏地址。只用独立测试密码。登录填写账号和密码，注册时确认密码。游客也能开房。
+// 电脑保持开机、联网。关闭临时外网入口可在 PowerShell 运行下面一行，先确认进程仍是本次隧道。
+Get-CimInstance Win32_Process -Filter "ProcessId=31184" | Select-Object Name,CommandLine
+// 如已确认，执行 Stop-Process -Id 31184 。关闭后旧 APK 不能重新连接，域名轮换也要更新包。
+// 统一账号库在 web-demo\\.platform\\chess.sqlite，管理台仍用原启动方式。不要将 5224 对外开放。
+
+// v14.1 本局六维图（网页版）    试玩 http://127.0.0.1:5227/    已合入本地 main  5c7ce8e
+// 普通人机、普通房或排位赛结束 → 复盘 → 六维图。也可从棋友大厅 → 历史对局 → 复盘进入。
+// 全局一张图，红黑合评。点维度看该项实战样本，点代表手回到该步。「—」表示尚无可用样本。只统计这一局，模拟与沙盘不计入。
+// Ctrl+Shift+P → 运行任务 → 象棋 6 · 最新版残局 5227。任务 5 是旧版，没有复盘。
+// 游客进入 → 残局闯关 → 连将型 100 关 / 开放型 50 关。红先，只计红方步数，上限为最短胜步的 2 倍。最后一步仍未过关记一次失败。
+// 升级前不要清除网站数据。原浏览器打开原网址 → 登录原账号 → 残局闯关 → 看底部账号名和「已同步」。断网后可以点「同步」重试。
+// 原来用游客玩的，登录后可点「导入本机游客进度」并确认。游客原件保留。服务更新后重启 5227，保留 .platform/chess.sqlite。
+// 开放型第 1 关可验证语音只播「困毙」，画面先「绝杀」后「困毙」。钓鱼马只认 20、24 和镜像 65、69。海底捞月优先级最高。
+// 提示只看一步，按难度失败 5 至 20 次解锁答案。沙盘试走不扣步数，两类进度分开。
+// 普通人机、普通房间、排位赛结束点复盘。或从棋友大厅 → 历史对局 → 记录右侧的复盘。点记录本身先看静态终局，点从头回放从第 1 手看。
+// 闯关、复盘前进和 AI 模拟都有将军、再将提示。复盘、AI 模拟、沙盘只播通用绝杀。
+// 好差棋 → 选择手数 → AI 模拟。点暂停可逐手看变化，切换全局可看普通着法。
+// 先点走前、实战或皮卡鱼推荐，再点沙盘。退回后还在原来那一手。不同端口的游客记录分开。
+// 如果 5227 未启动，在 web-demo 目录的 PowerShell 运行下列三行。首次构建见 web-demo/README.md。
+$env:CHESS_WEB_DIR = 'dist-v121'
+$env:CHESS_ROOM_PORT = '5227'
+npm.cmd run rooms
+
+// v11.15 已合入本机 main。Ctrl+Shift+P → 运行任务 → 象棋 5 · 特殊 AI 试玩 5226。
+// 打开 http://127.0.0.1:5226/ ，选创造模式 → 选择对手 → 人机对战。新开一局体验五回合与自爆调整。
+// 旧版 5223 和 5225 可作对照。不同端口的浏览器存档分开。联机双方与服务均使用协议 11150。
+
+// 中国象棋 v14.1    在 VS Code 打开和运行
+// 本文件是操作笔记。只复制要执行的命令，带 // 的行不要粘到 PowerShell。
+// 日常试玩看 1、2，管理账号看 3，改代码看 4，打包看 5，发给别人看 6、7。
+
+// 1. 打开项目
+// VS Code → 文件 → 打开文件夹 → 选 E:\ALL-my-chess\02-code
+// 根目录能同时看到 remark.txt、README.md、web-demo 和 .vscode。
+// 找不到笔记就按 Ctrl+P，输入 remark.txt。想看文件分工就输入 阅读指南.md。
+// 也可以在 Windows PowerShell 执行下面这行，打开同一个文件夹。
+code "E:\ALL-my-chess\02-code"
+
+// 2. 最快开始下棋
+// 在 VS Code 按 Ctrl+Shift+P，输入“运行任务”，选“任务: 运行任务”。
+// 选“象棋 6 · 最新版残局 5227”。按住 Ctrl 单击终端里的网址，或在浏览器打开
+// http://127.0.0.1:5227/
+// 已启动时会显示 Ready，直接打开网页。首次启动时保留运行服务的终端。
+// 游客进入 → 系统设置 → 本机双人 → 开始对局。也可以选人机对战，先试入门。
+// Ctrl+Shift+B 是原来的 C++ 编译任务。象棋从“运行任务”里选。
+
+// 2.1 如果不用任务，选“终端 → 新建终端”，使用 PowerShell。
+// 确认 5227 还没有启动，且已有 dist-v121 时，执行下面四行。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+$env:CHESS_WEB_DIR = 'dist-v121'
+$env:CHESS_ROOM_PORT = '5227'
+npm.cmd run rooms
+
+// 想确认网站是否在运行，在另一个终端执行下面这行。
+// 返回 service 为 xiangqi、version 为 11150 表示房间协议匹配。游戏版本请看首页 v14.1。
+Invoke-RestMethod -Uri 'http://127.0.0.1:5227/api/room/status'
+
+// 3. 进入管理台，和上面的 5227 游戏配套使用
+// 游戏服务保持运行。在 VS Code 再运行任务“象棋 3 · 本机管理台 5224”。
+// 也可双击 web-demo\启动本机管理台.cmd，或另开一个终端执行以下两行。三选一。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+npm.cmd run admin
+
+// 浏览器打开 http://127.0.0.1:5224/ ，复制启动窗口显示的本次管理口令登录。
+// 用测试账号体验：在 5227 注册 → 管理台搜索账号 → 管理 → 改昵称 → 填原因 → 确认 → 操作日志。
+// 可查看段位和排位战绩，重置密码、强制下线、封禁、解封或纠正段位。
+// 重置密码、强制下线、封禁都会注销该账号的所有登录会话。不要把密码写进操作原因。
+// 只给自己用。不要分享管理口令，不要把 5224 发到公网。关闭管理服务后口令失效。
+
+// 3.1 管理台搜不到账号时，先检查在哪里注册的
+// 任务 6 的游戏和任务 3 的管理台默认共用 web-demo\.platform\chess.sqlite。
+// 任务 2 的开发网页使用 .platform\dev.sqlite。预览服务 preview 只在内存中保存账号。
+// 游客没有注册账号。不同端口的浏览器本地存档也相互独立。
+// 如需管理开发库，先关闭已有管理台，再开一个新终端执行以下三行。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+$env:CHESS_DB = '.platform/dev.sqlite'
+npm.cmd run admin
+
+// 要切回试玩库，按 Ctrl+C 结束这个管理台，关闭此终端，再运行任务 3。
+
+// 4. 重启开发服务器，修改源码时用
+// 选“象棋 2 · 开发网页”，或在新终端运行以下两行。浏览器用终端显示的 Local 地址。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+npm.cmd run dev
+
+// 4.1 换电脑或没有装好依赖时才做
+// 本机验证过 Node.js v26.15.0。npm.cmd ci 会按锁文件重新安装依赖。
+// Git 仓库之外还需要 E:\ALL-my-chess\03-素材\引擎，具体文件看 web-demo\README.md。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+node --version
+npm.cmd ci
+
+// 4.2 自动测试
+// 选“象棋 4 · 自动测试”，或执行以下两行。看最后 fail 是否为 0。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+npm.cmd test
+
+// 4.3 改过代码，想让 5227 的试玩版也更新
+// 等对局结束，在启动 5227 的终端按 Ctrl+C 停止服务。重启会清空房间和排队。
+// 重新构建，成功后再运行任务 6。只保存源码不会更新已经打包的网页。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+npm.cmd run build -- --outDir dist-v121
+
+// 5. 重新生成 APK
+// 新开终端，按顺序执行。失败时先看报错，不要把旧包当新包。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code\web-demo'
+$env:JAVA_HOME = 'E:\Android\Studio\jbr'
+$env:ANDROID_HOME = 'E:\Android\Sdk'
+$env:CHESS_WEB_DIR = 'dist'
+npm.cmd run android:sync
+if ($LASTEXITCODE) { throw '网页构建或安卓同步失败' }
+.\android\gradlew.bat -p android :app:assembleDebug
+if ($LASTEXITCODE) { throw '安卓打包失败' }
+Invoke-Item -LiteralPath '.\android\app\build\outputs\apk\debug'
+
+// 新生成的文件名是 app-debug.apk。打包不会自动覆盖 05-发布包 里的归档。
+// 打开已经归档的版本，发给安卓手机试玩用这一份。
+Invoke-Item -LiteralPath 'E:\ALL-my-chess\05-发布包\v13.1'
+
+// 6. 别人想要我的软件，我发什么
+// v14.1 只更新了网页。上一版安卓试玩 → 发 AllMyChess-v13.1-debug.apk。手机安装后可选游客进入。
+// 一起下棋 → 双方使用同一台游戏服务，再分享四位房间号和四位房间密码。
+// 电脑的 127.0.0.1 只在这台电脑上有效。APK 的游戏地址由打包者预设。
+// 临时网址只供短期测试。需要跨网联机，先看 web-demo\好友联机.md。
+// 看源码 → 发仓库网页链接，或只发已提交代码的 ZIP。不要整盘打包个人目录。
+
+// 6.1 不上网，生成源码 ZIP。用提交号区分版本，输出到 02-code 外层。
+// 只包含当前提交里受 Git 管理的文件，不含未提交改动、个人笔记、账号库或外部引擎。
+// 发送前先检查压缩包内容、素材授权和使用范围。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code'
+git status -sb
+git log -1 --oneline
+$rev = git rev-parse --short HEAD
+git archive --format=zip --output="../AllMyChess-$rev.zip" HEAD
+
+// 7. 有人要仓库链接，先检查有没有远程仓库
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code'
+git remote -v
+git branch --show-current
+git status -sb
+
+// 本次检查没有远程地址。v11.15 已合并到 main（合并 511d758，测试修正 eb03708），只分享 main 即可。
+// 如果已有 origin，先用下面这行查看地址。确认没有私人凭证，再复制浏览器中的仓库网页地址。
+// 有 origin 时跳过新建和绑定步骤。
+git remote get-url origin
+
+// 7.1 只有决定上传时才做。以下是 GitHub 私有仓库示例，当前没有执行上传。
+// 登录 GitHub → New repository → 填 All-my-chess → 选 Private。
+// 不勾选初始化 README、.gitignore 或许可证，创建空仓库。
+// 检查本地提交历史、作者邮箱和素材许可。不要上传个人数据库、密钥、口令或未获授权的资源。
+// 两份 README 和阅读指南已经提交，无需重复提交。remark.txt 和 .vscode 保留在本机。
+Set-Location -LiteralPath 'E:\ALL-my-chess\02-code'
+git log -1 --oneline main
+
+// 7.2 首次绑定。把“你的用户名”替换成真实用户名，仓库名也要和 GitHub 上的一致。
+// 仅在没有 origin 时执行。绑定本身不会上传代码。
+git remote add origin https://github.com/你的用户名/All-my-chess.git
+git remote -v
+
+// 7.3 确认要上传已提交的版本，再推送。首次可能要求浏览器登录。
+// 只推送 main。确认新仓库的默认分支为 main。
+git push -u origin main
+
+// 7.4 打开 GitHub 仓库网页，确认显示 main 后复制地址栏。
+// 首页示例    https://github.com/你的用户名/All-my-chess
+// 固定本版    https://github.com/你的用户名/All-my-chess/tree/eb0370828469daa80dfe2101673815856d7bb84e
+// 私有仓库需要授权。Settings → Collaborators → Add people，邀请可信任的协作者。
+// 只想给别人查看时，可改发检查过的源码 ZIP，避免授予写权限。
+// 可附一句“这是 v11.15 的源码，启动方法见 web-demo/README.md，引擎资源需另行准备。”
+
+// 8. 关闭与排错
+// 关浏览器不会关闭服务。在对应终端按 Ctrl+C 停止。管理台和游戏服务要分开停。
+// 端口被占用时先试打开已有页面，不要随意结束别的进程。
+// 提示找不到 package.json，先确认终端目录是 E:\ALL-my-chess\02-code\web-demo。
+// 想看代码分工 → Ctrl+P 打开 阅读指南.md。想查联机、账号同步 → 打开 好友联机.md。
